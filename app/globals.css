@@ -333,3 +333,67 @@ canvas.fx{position:fixed; inset:0; width:100vw; height:100vh; pointer-events:non
 .catchips::-webkit-scrollbar{display:none}
 .catchips a{flex:none; font-size:13.5px; font-weight:600; padding:7px 12px; border-radius:999px; background:var(--s1); color:var(--dim); text-decoration:none; white-space:nowrap}
 .catchips a.on{background:var(--tx); color:var(--bg)}
+
+/* Event page: shown to the host straight after publishing */
+.livebox{display:grid; gap:4px; margin:6px 20px 14px; padding:14px 16px; border-radius:18px; border:1px solid var(--gold); background:var(--gold-soft, rgba(255,196,31,.12))}
+@media (min-width:1160px){ .livebox{max-width:1080px; margin:6px auto 14px} }
+.livebox span{font-size:14px; color:var(--dim)}
+.livebox a{color:var(--tx); font-weight:700}
+.celeb{position:relative; overflow:hidden; display:flex; align-items:center; gap:14px; flex-wrap:wrap; margin:6px 20px 0; padding:16px 44px 16px 16px; border-radius:22px; color:#fff;
+  background:radial-gradient(120% 140% at 0% 0%, var(--c1), var(--c2)); border:1px solid rgba(255,255,255,.14); box-shadow:0 10px 30px -12px var(--c1); animation:celIn .5s ease both}
+@media (min-width:1160px){ .celeb{max-width:1080px; margin:6px auto 0} }
+.celeb .ce{font-size:38px; line-height:1; filter:drop-shadow(0 4px 10px rgba(0,0,0,.35)); animation:celBob 3s ease-in-out infinite}
+.celeb.calm .ce{animation:none}
+.celeb .ct{flex:1; min-width:180px; display:grid; gap:2px}
+.celeb .ct b{font-size:19px; letter-spacing:-.01em}
+.celeb .ct span{font-size:14px; opacity:.86}
+.celeb .ct small{font-size:11.5px; opacity:.6}
+.celeb .spark{position:absolute; right:14px; bottom:10px; font-size:20px; letter-spacing:10px; opacity:.32; pointer-events:none}
+.celeb .x{position:absolute; top:8px; right:10px; width:30px; height:30px; border-radius:50%; border:0; background:rgba(255,255,255,.12); color:#fff; font-size:18px; cursor:pointer}
+.celeb .btn.gold{background:#fff; color:#1B0838; border-color:#fff}
+/* ---------- Celebration themes (ported from the prototype) ---------- */
+/* Detty December: gold glitter launch look */
+.celeb.detty{background:radial-gradient(90% 120% at 15% 0%, rgba(255,196,31,.55), transparent 55%), radial-gradient(80% 120% at 100% 100%, rgba(255,31,142,.45), transparent 60%), linear-gradient(135deg, #1a1000, #0A0610 70%);
+  border:1px solid rgba(255,196,31,.55); box-shadow:0 0 0 1px rgba(255,196,31,.15), 0 14px 40px -10px rgba(255,196,31,.45)}
+.celeb.detty .ce{font-size:48px; animation:discoSpin 4s linear infinite; filter:drop-shadow(0 0 12px rgba(255,196,31,.8))}
+.celeb.detty .ct b{font-size:22px; background:linear-gradient(90deg,#FFE9A8,#FFC41F,#FFF6D6,#FFC41F,#FFE9A8); background-size:200% 100%; -webkit-background-clip:text; background-clip:text; color:transparent; animation:shimmer 3s linear infinite}
+.celeb.detty .btn.gold{background:linear-gradient(90deg,#FFC41F,#FFE9A8); color:#1a1000; border-color:#FFC41F; box-shadow:0 0 18px rgba(255,196,31,.5)}
+.celeb .glitter{position:absolute; inset:0; pointer-events:none}
+.celeb .glitter i{position:absolute; font-style:normal; color:#FFE9A8; text-shadow:0 0 8px #FFC41F; opacity:0; animation:twinkle 2.4s ease-in-out infinite}
+:root.cel-bold .head::after{height:5px; background-size:200% 100%; animation:stripMove 4s linear infinite; box-shadow:0 0 12px rgba(255,196,31,.6)}
+:root.cel-bold .logo svg{filter:drop-shadow(0 0 10px rgba(255,196,31,.55))}
+@media (prefers-reduced-motion:reduce){ .celeb.detty .ce, .celeb.detty .ct b, .celeb .glitter i, :root.cel-bold .head::after{animation:none} .celeb .glitter i{opacity:.7} }
+@media (prefers-reduced-motion:reduce){ .celeb, .celeb .ce{animation:none} }
+:root.celebrating .head{position:relative}
+:root.celebrating .head::after{content:""; position:absolute; left:20px; right:20px; bottom:2px; height:4px; border-radius:4px; background:var(--cel-strip); opacity:.9}
+.flyerbox{display:grid; gap:10px; justify-items:start}
+.flyerbox img{max-width:220px; max-height:260px; border-radius:14px; border:1px solid var(--line2); object-fit:contain; background:#111}
+.flyerempty{display:grid; place-items:center; gap:4px; width:100%; padding:18px; border:1.5px dashed var(--line2); border-radius:16px; color:var(--dim); font-size:26px}
+.flyerempty span{font-size:13px}
+.seg.catseg{display:grid; grid-template-columns:1fr 1fr; border-radius:20px; width:100%}
+.seg.catseg button{border-radius:16px}
+@keyframes celIn{from{opacity:0; transform:translateY(-6px)}to{opacity:1; transform:none}}
+@keyframes celBob{0%,100%{transform:translateY(0) rotate(-4deg)}50%{transform:translateY(-4px) rotate(4deg)}}
+@keyframes stripMove{from{background-position:0 0}to{background-position:-200% 0}}
+@keyframes twinkle{0%,100%{opacity:0; transform:scale(.4)}50%{opacity:1; transform:scale(1)}}
+@keyframes shimmer{from{background-position:0 0}to{background-position:-200% 0}}
+@keyframes discoSpin{from{transform:rotate(0)}to{transform:rotate(360deg)}}
+.wrap .celeb{margin:6px 0 0; max-width:none}
+.ccard{border:1px solid var(--line2); border-radius:18px; padding:14px; background:var(--card)}
+/* Host guest list */
+.glist{display:grid; gap:8px}
+.grow{display:grid; gap:4px; border:1px solid var(--line2); border-radius:16px; padding:12px 14px; background:var(--card)}
+.grow .ans{font-size:13px; color:var(--dim)}
+.gtabs{display:flex; gap:6px; flex-wrap:wrap}
+.gtabs a{font-size:13.5px; font-weight:600; padding:7px 12px; border-radius:999px; background:var(--s1, rgba(255,255,255,.06)); color:var(--dim); text-decoration:none}
+.gtabs a.on{background:var(--tx); color:var(--bg)}
+.ticketlink{display:grid; gap:8px; justify-items:start; margin-top:20px; padding:14px; border:1px solid var(--line2); border-radius:16px; background:var(--card)}
+/* Legal pages */
+.legal h2{font-size:20px; margin:28px 0 8px}
+.legal p, .legal li{line-height:1.6}
+.legal ol{padding-left:20px; display:grid; gap:6px}
+.legal a{color:var(--tx); text-decoration:underline}
+.legal .tablewrap{overflow-x:auto; margin:10px 0}
+.legal table{border-collapse:collapse; width:100%; min-width:520px; font-size:14px}
+.legal th, .legal td{border:1px solid var(--line2); padding:8px 10px; text-align:left; vertical-align:top}
+.legal th{background:var(--card)}

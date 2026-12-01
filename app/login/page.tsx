@@ -26,7 +26,9 @@ export default function Login() {
     const { error } = await browserClient().auth.verifyOtp({ email, token: code.trim(), type: "email" });
     setBusy(false);
     if (error) { setMsg("That code didn't work. Check it, or send a new one."); return; }
-    router.push("/host"); router.refresh();
+    // Back to where they were going (only paths on this site), otherwise the host dashboard.
+    const next = new URLSearchParams(window.location.search).get("next") || "";
+    router.push(/^\/(?!\/)[\w\-/?=&%.]*$/.test(next) ? next : "/host"); router.refresh();
   }
 
   return (

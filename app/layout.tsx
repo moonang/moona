@@ -5,6 +5,8 @@ import "@fontsource/sora/700.css";
 import "@fontsource/sora/800.css";
 import "./globals.css";
 import Header from "@/components/Header";
+import { getActiveCelebration } from "@/lib/celebrations-server";
+import { stripCss } from "@/lib/celebrations";
 
 const site = process.env.NEXT_PUBLIC_SITE_URL || "https://moona.ng";
 
@@ -20,12 +22,15 @@ export const viewport: Viewport = { themeColor: "#12042A", width: "device-width"
 // Sets Day/Night before first paint so there is no flash.
 const modeScript = `try{var p=localStorage.getItem("moona-mode")||"auto";var d=p==="auto"?(matchMedia("(prefers-color-scheme: light)").matches?"day":"night"):p;document.documentElement.dataset.mode=d;}catch(e){}`;
 
-export default function RootLayout({ children }: { children: React.ReactNode }) {
+export default async function RootLayout({ children }: { children: React.ReactNode }) {
+  // Celebration theme for today: logo colours, a strip under the header, and (on Home) a greeting.
+  const cel = await getActiveCelebration();
   return (
-    <html lang="en-GB" data-font="sora" suppressHydrationWarning>
+    <html lang="en-GB" data-font="sora" suppressHydrationWarning className={cel ? `celebrating${cel.bold ? " cel-bold" : ""}` : undefined}
+      style={cel ? ({ ["--cel-strip" as any]: stripCss(cel.strip) } as React.CSSProperties) : undefined}>
       <head><script dangerouslySetInnerHTML={{ __html: modeScript }} /></head>
       <body>
-        <Header />
+        <Header rings={cel?.rings} moons={cel?.moons} title={cel?.hi} />
         <main className="wrap">{children}</main>
       </body>
     </html>

@@ -1,4 +1,5 @@
 import "server-only";
+import { createHmac } from "node:crypto";
 import { rsvpEmail, sendEmail } from "@/lib/email";
 import { adminClient, isDemo } from "./supabase/server";
 import { DEMO_EVENTS } from "./demo";
@@ -19,6 +20,7 @@ function toVM(e: any, counts?: { going: number; maybe: number }): EventVM {
     bring: (e.bring_items || []).sort((a: any, b: any) => a.position - b.position)
       .map((b: any) => ({ id: b.id, item: b.item, takenBy: b.rsvps?.name ? String(b.rsvps.name).split(" ")[0] : null })),
     going: counts?.going ?? 0, maybe: counts?.maybe ?? 0, guestCap, flyer: e.flyer_url || null, brandingOff: !!(pro && e.hide_branding),
+    ticketUrl: e.ticket_url || null, cancelled: e.status === "cancelled",
   };
 }
 const EVENT_SELECT = "*, profiles!events_owner_id_fkey(pro_until), ticket_tiers(*), event_questions(*), bring_items(*, rsvps(name))";
@@ -47,7 +49,7 @@ export async function getPublicEvents(category?: Category): Promise<EventVM[]> {
 export async function getEventBySlug(slug: string): Promise<EventVM | null> {
   if (!/^[a-z0-9-]{3,60}$/.test(slug)) return null;
   if (isDemo()) return DEMO_EVENTS.find((e) => e.slug === slug) || null;
-  const { data } = await adminClient().from("events").select(EVENT_SELECT).eq("slug", slug).eq("status", "published").maybeSingle();
+  const { data } = await adminClient().from("events").select(EVENT_SELECT).eq("slug", slug).in("status", ["published", "cancelled"]).maybeSingle();
   if (!data) return null;
   const counts = await countsFor([data.id]);
   return toVM(data, counts[data.id]);
@@ -57,17 +59,30 @@ export async function getEventBySlug(slug: string): Promise<EventVM | null> {
 export type RsvpInput = {
   slug: string; rsvp: "going" | "maybe"; name: string; phone?: string; email: string; tierId?: string; plus?: number;
   answers?: Record<string, string>; guardianConsent?: boolean;
+  /** Hidden field people never see; bots fill it in. */
+  website?: string;
+  /** Set by the server action from the request, never by the browser. */
+  ip?: string;
 };
 export type RsvpResult = { ok: true; token: string; demoPass?: Pass } | { ok: false; error: string };
 
+/** Generous on purpose: offices and Nigerian mobile networks put many real people behind one IP address. */
+const LIMITS = { perIpPerEvent10Min: 25, perIpPerHour: 80, perEmailPerHour: 10 };
+/** One-way hash of an IP with a key that changes daily, so it can't be turned back into an address or tracked across days. */
+function ipKey(ip: string) {
+  const secret = process.env.RATE_LIMIT_SALT || process.env.SUPABASE_SECRET_KEY || process.env.SUPABASE_SERVICE_ROLE_KEY || "moona";
+  return createHmac("sha256", secret).update(`${new Date().toISOString().slice(0, 10)}|${ip.trim().slice(0, 64)}`).digest("hex").slice(0, 32);
+}
 const EMAIL_RE = /^[^\s@]{1,64}@[^\s@]{1,255}\.[a-z]{2,}$/i;
 const clean = (s: unknown, max = 200) => String(s ?? "").replace(/[\u0000-\u001f]/g, " ").trim().slice(0, max);
 const newCode = () => "MNA-" + Array.from(crypto.getRandomValues(new Uint8Array(4))).map((b) => "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"[b % 32]).join("") +
   Array.from(crypto.getRandomValues(new Uint8Array(2))).map((b) => "23456789"[b % 8]).join("");
 
 export async function createRsvp(input: RsvpInput): Promise<RsvpResult> {
+  if (input.website) return { ok: false, error: "Something went wrong. Please try again." };   // honeypot: only bots fill it
   const ev = await getEventBySlug(clean(input.slug, 60));
   if (!ev) return { ok: false, error: "This event no longer exists." };
+  if (ev.cancelled) return { ok: false, error: "This event has been cancelled, so RSVPs are closed." };
   const name = clean(input.name, 120), phone = clean(input.phone, 30), email = clean(input.email, 254).toLowerCase();
   if (name.length < 2) return { ok: false, error: "Add your name so the host knows who's coming." };
   if (!EMAIL_RE.test(email)) return { ok: false, error: "Add a valid email address so we can send your confirmation." };
@@ -82,6 +97,26 @@ export async function createRsvp(input: RsvpInput): Promise<RsvpResult> {
   if (!maybe && ev.going + 1 + plus > ev.capacity) return { ok: false, error: "Sorry, this event is now full." };
   if (!maybe && ev.going + 1 + plus > ev.guestCap) return { ok: false, error: "This event has reached its guest limit. Let the host know: they can lift it with Moona Pro or an Event Boost." };
 
+  // Spam limits (live database only). One reply per email per event: a repeat gets their pass re-sent instead.
+  const ipHash = input.ip ? ipKey(input.ip) : null;
+  if (!isDemo()) {
+    const db = adminClient(), hourAgo = new Date(Date.now() - 3600e3).toISOString(), tenMinAgo = new Date(Date.now() - 600e3).toISOString();
+    const { data: dup } = await db.from("rsvps").select("name, status, code, manage_token, plus").eq("event_id", ev.id).eq("email", email).neq("status", "cancelled").limit(1).maybeSingle();
+    if (dup) {
+      const m = rsvpEmail(ev, { name: dup.name, status: dup.status, code: dup.code, token: dup.manage_token, plus: dup.plus });
+      await sendEmail(email, m.subject, m.html, m.text);
+      return { ok: false, error: "You've already replied with this email, so we've emailed your pass again. Check your inbox (and spam)." };
+    }
+    const checks = await Promise.all([
+      ipHash ? db.from("rsvps").select("id", { count: "exact", head: true }).eq("ip_hash", ipHash).eq("event_id", ev.id).gte("created_at", tenMinAgo) : null,
+      ipHash ? db.from("rsvps").select("id", { count: "exact", head: true }).eq("ip_hash", ipHash).gte("created_at", hourAgo) : null,
+      db.from("rsvps").select("id", { count: "exact", head: true }).eq("email", email).gte("created_at", hourAgo),
+    ]);
+    const [ipEvent, ipAll, emailAll] = checks.map((c) => c?.count ?? 0);
+    if (ipEvent >= LIMITS.perIpPerEvent10Min || ipAll >= LIMITS.perIpPerHour || emailAll >= LIMITS.perEmailPerHour)
+      return { ok: false, error: "Lots of replies are coming from your connection right now. Please wait a few minutes and try again." };
+  }
+
   const status = maybe ? "maybe" : ev.approval ? "pending" : "going";
   const paid = !maybe && tier && tier.price > 0;
   const code = newCode();
@@ -92,7 +127,7 @@ export async function createRsvp(input: RsvpInput): Promise<RsvpResult> {
   }
   const { data, error } = await adminClient().from("rsvps").insert({
     event_id: ev.id, tier_id: tier?.id ?? null, name, phone: phone || null, email, plus, status, answers,
-    guardian_consent_at: needsConsent ? new Date().toISOString() : null, code, payment_status: paid ? "pending" : "none",
+    guardian_consent_at: needsConsent ? new Date().toISOString() : null, code, payment_status: paid ? "pending" : "none", ip_hash: ipHash,
   }).select("manage_token").single();
   if (error) return { ok: false, error: "Something went wrong saving your RSVP. Please try again." };
   // Confirmation email. Paid tickets get theirs from the payment webhook instead, once payment clears.

@@ -1,6 +1,6 @@
 import "server-only";
 // Transactional email (RSVP confirmations) through Resend's HTTP API. No extra package needed.
-// Env: RESEND_API_KEY (secret) and EMAIL_FROM (sender on a verified Resend domain).
+// Env: RESEND_API_KEY (secret), EMAIL_FROM e.g. "Moona <support@moona.ng>" (domain must be verified in Resend).
 // If the key isn't set (demo / local), emails are skipped and the RSVP still succeeds.
 import type { EventVM } from "@/lib/types";
 import { fmt, timeLabel, tzShort, KINDS } from "@/lib/core";
@@ -15,11 +15,51 @@ export async function sendEmail(to: string, subject: string, html: string, text:
     const r = await fetch("https://api.resend.com/emails", {
       method: "POST",
       headers: { Authorization: `Bearer ${key}`, "Content-Type": "application/json" },
-      body: JSON.stringify({ from, to: [to], subject, html, text }),
+      body: JSON.stringify({ from, to: [to], subject, html, text, reply_to: process.env.EMAIL_REPLY_TO || "support@moona.ng" }),
       signal: AbortSignal.timeout(8000),
     });
     return r.ok;
   } catch { return false; }
+}
+
+/** Up to 100 emails per Resend call (their batch endpoint); larger lists go in chunks. Returns how many were accepted. */
+export async function sendBatch(msgs: { to: string; subject: string; html: string; text: string }[]): Promise<number> {
+  const key = process.env.RESEND_API_KEY, from = process.env.EMAIL_FROM;
+  if (!key || !from || !msgs.length) return 0;
+  let sent = 0;
+  for (let i = 0; i < msgs.length; i += 100) {
+    const chunk = msgs.slice(i, i + 100).map((m) => ({ from, to: [m.to], subject: m.subject, html: m.html, text: m.text, reply_to: process.env.EMAIL_REPLY_TO || "support@moona.ng" }));
+    try {
+      const r = await fetch("https://api.resend.com/emails/batch", { method: "POST", headers: { Authorization: `Bearer ${key}`, "Content-Type": "application/json" },
+        body: JSON.stringify(chunk), signal: AbortSignal.timeout(15000) });
+      if (r.ok) sent += chunk.length;
+    } catch { /* keep going with the next chunk */ }
+  }
+  return sent;
+}
+
+/** Sent to guests when the host changes the date, time or place, or cancels. */
+export function noticeEmail(ev: EventVM, g: { name: string; token: string }, kind: "changed" | "cancelled", note: string) {
+  const when = `${fmt(ev.start, ev.tz, { weekday: "long", day: "numeric", month: "long", year: "numeric" })} · ${timeLabel(ev.start, ev.tz)} ${tzShort(ev.tz)}`;
+  const where = ev.mode === "Online" ? "Online (link on your pass)" : ev.hide ? `${ev.area} (full address on your pass)` : ev.venue;
+  const passUrl = `${SITE}/p/${g.token}`;
+  const subject = kind === "cancelled" ? `Cancelled: ${ev.title}` : `Updated: ${ev.title}`;
+  const lead = kind === "cancelled" ? `Hi ${g.name}, ${ev.host} has cancelled ${ev.title}. Sorry for the change of plans.`
+    : `Hi ${g.name}, ${ev.host} has updated ${ev.title}. Here are the latest details.`;
+  const text = [subject, "", lead, ...(note ? ["", `Message from the host: ${note}`] : []), ...(kind === "changed" ? ["", when, where, "", `Your pass: ${passUrl}`] : []),
+    "", "🌙 Moona · a product of Sports DNA Ltd · moona.ng"].join("\n");
+  const html = `<!doctype html><html><body style="margin:0;background:#F6F2FF;font-family:-apple-system,Segoe UI,Roboto,Arial,sans-serif;color:#1B0838">
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0"><tr><td align="center" style="padding:24px 12px">
+<table role="presentation" width="100%" style="max-width:560px;background:#fff;border-radius:20px;overflow:hidden" cellpadding="0" cellspacing="0">
+<tr><td style="background:#12042A;padding:20px 24px"><a href="${SITE}" style="text-decoration:none;color:#fff;font-size:24px;font-weight:800"><img src="${SITE}/moona-logo-share.png" width="140" height="24" alt="moona" style="display:block;border:0"></a></td></tr>
+<tr><td style="padding:26px 24px 8px"><div style="font-size:13px;font-weight:700;color:${kind === "cancelled" ? "#C62828" : "#FF1F8E"};text-transform:uppercase;letter-spacing:.06em">${kind === "cancelled" ? "Cancelled" : "Updated"}</div>
+<h1 style="margin:6px 0 10px;font-size:26px;line-height:1.2">${esc(ev.title)}</h1><p style="margin:0 0 16px;font-size:16px;line-height:1.5">${esc(lead)}</p>
+${note ? `<p style="margin:0 0 16px;font-size:15px;line-height:1.5;border-left:3px solid #C9B8F0;padding-left:12px">${esc(note)}</p>` : ""}
+${kind === "changed" ? `<p style="margin:0;font-size:15px;line-height:1.6;color:#4A3B66">🗓 ${esc(when)}<br>📍 ${esc(where)}</p></td></tr>
+<tr><td style="padding:16px 24px 4px"><a href="${esc(passUrl)}" style="display:inline-block;background:#FF1F8E;color:#fff;text-decoration:none;font-weight:700;padding:14px 22px;border-radius:999px">View your pass</a>` : ""}</td></tr>
+<tr><td style="padding:18px 24px 24px;font-size:12.5px;color:#7A6A99;line-height:1.5">You're getting this because you replied to this event on Moona. Questions about the event? Contact the host. Moona: support@moona.ng.<br>Moona is a product of Sports DNA Ltd.</td></tr>
+</table></td></tr></table></body></html>`;
+  return { subject, html, text };
 }
 
 const gcal = (ev: EventVM) => {

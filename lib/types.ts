@@ -40,6 +40,10 @@ export type EventVM = {
   flyer?: string | null;
   /** True only when the host has Moona Pro AND switched the Moona logo off for this event. */
   brandingOff?: boolean;
+  /** Tickets the host sells on another site (https). */
+  ticketUrl?: string | null;
+  /** The host cancelled: the page shows a notice and RSVPs are closed. */
+  cancelled?: boolean;
 };
 
 export type Pass = {

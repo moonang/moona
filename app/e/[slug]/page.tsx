@@ -5,7 +5,7 @@ import { KINDS, cap1, dayLabel, fmt, gcalStamp, moonInfo, timeLabel, tzShort, un
 import { Moon, Poster } from "@/components/Poster";
 import EventActions from "./EventActions";
 
-type Props = { params: Promise<{ slug: string }> };
+type Props = { params: Promise<{ slug: string }>; searchParams?: Promise<{ new?: string }> };
 
 export async function generateMetadata({ params }: Props): Promise<Metadata> {
   const ev = await getEventBySlug((await params).slug);
@@ -20,8 +20,9 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
   };
 }
 
-export default async function EventPage({ params }: Props) {
+export default async function EventPage({ params, searchParams }: Props) {
   const ev = await getEventBySlug((await params).slug);
+  const justMade = (await searchParams)?.new === "1";
   if (!ev) notFound();
   const end = new Date(new Date(ev.start).getTime() + ev.mins * 60000).toISOString();
   const other = ev.tz === "Africa/Lagos" ? "Europe/London" : "Africa/Lagos";
@@ -34,6 +35,19 @@ export default async function EventPage({ params }: Props) {
   const left = Math.max(0, ev.capacity - ev.going);
 
   return (
+    <>
+    {justMade && (
+      <div className="livebox" role="status">
+        <b>🎉 Your invite is live.</b>
+        <span>Share it with the <b>Share</b> button below. {ev.visibility === "public" ? "It will appear on What's on once the Moona team has approved it; your link works now." : "Only people you send the link to can see it."} You&apos;ll find your guest list under <a href="/host">Hosting</a>.</span>
+      </div>
+    )}
+    {ev.cancelled && (
+      <div className="livebox" role="status" style={{ borderColor: "var(--bad)" }}>
+        <b>This event has been cancelled.</b>
+        <span>The host has cancelled {ev.title}. RSVPs are closed. If you had a place, you&apos;ll have had an email from Moona.</span>
+      </div>
+    )}
     <div className="ev">
       <div className="left"><Poster ev={ev} size="hero" /></div>
       <div>
@@ -71,11 +85,18 @@ export default async function EventPage({ params }: Props) {
           <div style={{ marginTop: 18 }}><div className="eyebrow" style={{ marginBottom: 8 }}>Supported by</div>
             <div className="row">{ev.sponsors.map((s) => <span key={s} className="pill">{s}</span>)}</div></div>
         )}
+        {ev.ticketUrl && !ev.cancelled && (
+          <div className="ticketlink">
+            <a className="btn gold" href={ev.ticketUrl} target="_blank" rel="noopener noreferrer nofollow">Get tickets ↗</a>
+            <span className="dim small">Tickets are sold by the host on <b>{new URL(ev.ticketUrl).hostname.replace(/^www\./, "")}</b>. Moona isn&apos;t part of that sale; RSVP here so the host knows you&apos;re coming.</span>
+          </div>
+        )}
         <div style={{ marginTop: 24 }}><div className="eyebrow" style={{ marginBottom: 8 }}>About</div><div className="about">{ev.about}</div></div>
 
         <EventActions ev={ev} gcal={`https://calendar.google.com/calendar/render?action=TEMPLATE&text=${encodeURIComponent(ev.title)}&dates=${gcalStamp(ev.start)}/${gcalStamp(end)}`}
           kindLabel={KINDS[ev.kind]?.label || "Event"} dayText={dayLabel(ev.start, ev.tz)} />
       </div>
     </div>
+    </>
   );
 }

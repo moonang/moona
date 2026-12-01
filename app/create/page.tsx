@@ -1,5 +1,25 @@
-import Soon from "@/components/Soon";
+import { redirect } from "next/navigation";
+import { isDemo, userClient } from "@/lib/supabase/server";
+import { KINDS } from "@/lib/core";
+import CreateWizard from "./CreateWizard";
+
 export const metadata = { title: "Create an event" };
-export default function Create() {
-  return <Soon title={<>Create an <em>event</em></>}>The five-step creator (occasion, name and date, place and guests, details, invitation) is being moved over from the prototype in the next build session.</Soon>;
+type Props = { searchParams: Promise<{ kind?: string; title?: string }> };
+
+/** Hosts sign in (email code) before creating. ?kind=&title= pre-fill the wizard, e.g. from a celebration button. */
+export default async function Create({ searchParams }: Props) {
+  const sp = await searchParams;
+  const kind = sp.kind && KINDS[sp.kind] ? sp.kind : null;
+  const title = typeof sp.title === "string" ? sp.title.slice(0, 120) : "";
+  if (isDemo()) return <CreateWizard demo userId="" pro={false} initialKind={kind} initialTitle={title} />;
+
+  const db = await userClient();
+  const { data: { user } } = await db.auth.getUser();
+  if (!user) {
+    const next = `/create${kind ? `?kind=${kind}${title ? `&title=${encodeURIComponent(title)}` : ""}` : ""}`;
+    redirect(`/login?next=${encodeURIComponent(next)}`);
+  }
+  const { data: prof } = await db.from("profiles").select("pro_until, display_name").eq("id", user.id).maybeSingle();
+  const pro = !!prof?.pro_until && Date.parse(prof.pro_until) > Date.now();
+  return <CreateWizard demo={false} userId={user.id} pro={pro} initialKind={kind} initialTitle={title} />;
 }

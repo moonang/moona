@@ -56,7 +56,9 @@ export default function EventActions({ ev, gcal }: { ev: EventVM; gcal: string; 
       </div>
 
       <div className="actionbar">
-        {mine ? (
+        {ev.cancelled ? (
+          <div className="note"><b>This event has been cancelled</b></div>
+        ) : mine ? (
           <>
             <div className="note"><b>{({ going: "You're going", pending: "Waiting for the host", maybe: "You said maybe" } as any)[mine.status] || "You've replied"}</b></div>
             <button className="btn gold" type="button" onClick={() => (mine.status === "maybe" ? setSheet("rsvp-going") : router.push(`/p/${mine.token}`))}>
@@ -104,7 +106,7 @@ function RsvpSheet({ ev, rsvp, onClose, onDone }: { ev: EventVM; rsvp: "going" |
     const answers: Record<string, string> = {};
     ev.questions.forEach((q) => (answers[q.id] = String(f.get(`q-${q.id}`) || "")));
     const r = await rsvpAction({ slug: ev.slug, rsvp, name: String(f.get("name") || ""), phone: String(f.get("phone") || ""),
-      email: String(f.get("email") || ""), tierId, plus, answers, guardianConsent: f.get("consent") === "on" });
+      email: String(f.get("email") || ""), tierId, plus, answers, guardianConsent: f.get("consent") === "on", website: String(f.get("website") || "") });
     setBusy(false);
     if (r.ok === false) { setErr(r.error); return; }
     onDone(r.token, String(f.get("name")), maybe ? "maybe" : ev.approval ? "pending" : "going", r.demoPass);
@@ -122,6 +124,9 @@ function RsvpSheet({ ev, rsvp, onClose, onDone }: { ev: EventVM; rsvp: "going" |
             ))}
           </div>
         )}
+        {/* Honeypot: hidden from people and screen readers; bots that fill every field get stopped. */}
+        <div aria-hidden="true" style={{ position: "absolute", left: -9999, width: 1, height: 1, overflow: "hidden" }}>
+          <label>Website<input name="website" type="text" tabIndex={-1} autoComplete="off" defaultValue="" /></label></div>
         <label className="field"><span>Your name</span><input name="name" type="text" autoComplete="name" required /></label>
         <label className="field"><span>Email <small>· we'll send your confirmation and pass here</small></span><input name="email" type="email" inputMode="email" placeholder="you@example.com" autoComplete="email" required /></label>
         <label className="field"><span>WhatsApp number <small>· optional, for reminders</small></span><input name="phone" type="tel" placeholder="+234 803 000 0000" autoComplete="tel" /></label>

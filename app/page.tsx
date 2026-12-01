@@ -1,5 +1,7 @@
 import Link from "next/link";
 import { getPublicEvents } from "@/lib/data";
+import CelebBanner from "@/components/CelebBanner";
+import { getActiveCelebration } from "@/lib/celebrations-server";
 import { CATEGORIES, isCategory, money, moonInfo, untilLabel } from "@/lib/core";
 import { Moon, Poster } from "@/components/Poster";
 
@@ -16,8 +18,10 @@ export default async function Home({ searchParams }: { searchParams: Promise<{ c
   const events = await getPublicEvents(category);
   const current = CATEGORIES.find((c) => c.key === category);
   const mi = moonInfo(new Date().toISOString());
+  const cel = await getActiveCelebration();
   return (
     <>
+      {cel && <CelebBanner c={cel} />}
       <section className="hero">
         <div className="moonwrap"><Moon frac={mi.frac} seed={9} /></div>
         <div className="lead">
@@ -52,7 +56,7 @@ export default async function Home({ searchParams }: { searchParams: Promise<{ c
 
       <footer className="foot">
         <div>Moona is a product of <b>Sports DNA Ltd</b>, Lagos.</div>
-        <div className="row" style={{ gap: 14 }}><Link href="/terms">Terms</Link><Link href="/privacy">Privacy</Link><Link href="/refunds">Refunds</Link><a href="mailto:hello@moona.ng">hello@moona.ng</a></div>
+        <div className="row" style={{ gap: 14 }}><Link href="/terms">Terms</Link><Link href="/privacy">Privacy</Link><Link href="/refunds">Refunds</Link><a href="mailto:support@moona.ng">support@moona.ng</a></div>
       </footer>
     </>
   );

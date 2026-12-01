@@ -1,7 +1,7 @@
 -- =====================================================================
 -- Moona database schema (Supabase / Postgres)
 -- Moona is a product of Sports DNA Ltd.
--- Version 1.1 (24 Nov 2026). Safe to run again over an earlier version.
+-- Version 1.5 (28 Nov 2026). Safe to run again over an earlier version.
 -- Run this once in Supabase: Dashboard > SQL Editor > New query > paste > Run.
 -- =====================================================================
 
@@ -271,9 +271,16 @@ language sql stable security definer set search_path = public as $$
 $$;
 
 -- Organisers can't grant themselves Pro or Boost; only payments (server) and admins can.
+-- Who may change protected fields (Pro, admin, Boost): Moona's server with the secret key (service_role),
+-- or a direct database session such as the Supabase SQL editor (no API token at all).
+-- Reads both the current Supabase/PostgREST setting (request.jwt.claims, JSON) and the legacy one.
+create or replace function public.request_trusted() returns boolean language sql stable as $$
+  select coalesce(nullif(current_setting('request.jwt.claim.role', true), ''),
+                  nullif(current_setting('request.jwt.claims', true), '')::jsonb ->> 'role', '') in ('service_role', '')
+$$;
 create or replace function public.guard_plan_fields() returns trigger language plpgsql as $$
 begin
-  if not public.is_admin() and current_setting('request.jwt.claim.role', true) is distinct from 'service_role' then
+  if not public.is_admin() and not public.request_trusted() then
     if tg_op = 'UPDATE' then new.boosted := old.boosted; else new.boosted := false; end if;
   end if;
   return new;
@@ -289,7 +296,7 @@ alter table public.profiles add column if not exists pro_price_locked_until time
 
 create or replace function public.guard_profile_plan() returns trigger language plpgsql as $$
 begin
-  if not public.is_admin() and current_setting('request.jwt.claim.role', true) is distinct from 'service_role' then
+  if not public.is_admin() and not public.request_trusted() then
     new.pro_until := old.pro_until; new.is_admin := old.is_admin;
     new.pro_price_ngn := old.pro_price_ngn; new.pro_price_locked_until := old.pro_price_locked_until;
   end if;
@@ -571,3 +578,58 @@ alter table public.custom_celebrations add column if not exists countries text[]
 alter table public.custom_celebrations drop constraint if exists custom_celebrations_countries_check;
 alter table public.custom_celebrations add constraint custom_celebrations_countries_check
   check (countries is null or (cardinality(countries) between 1 and 60 and array_to_string(countries, ',') ~ '^[A-Z]{2}(,[A-Z]{2})*$'));
+
+-- ---------- v1.3 (28 Nov 2026): ticket links, cancelling, RSVP spam limits ----------
+-- Tickets sold elsewhere (until Monnify is live, and for hosts who already sell on another site). https only.
+alter table public.events add column if not exists ticket_url text;
+alter table public.events drop constraint if exists events_ticket_url_https;
+alter table public.events add constraint events_ticket_url_https
+  check (ticket_url is null or (ticket_url ~ '^https://[^[:space:]<>"]+$' and char_length(ticket_url) <= 500));
+-- When the host cancelled (status = 'cancelled'). The page stays up with a notice; RSVPs are refused.
+alter table public.events add column if not exists cancelled_at timestamptz;
+-- Spam limits: a one-way hash of the guest's IP address with a key that changes daily (it can't be turned back
+-- into an IP). Used only to slow down floods of fake RSVPs; cleared after 30 days by the retention job.
+alter table public.rsvps add column if not exists ip_hash text check (ip_hash is null or char_length(ip_hash) <= 64);
+create index if not exists rsvps_ip_recent_idx on public.rsvps (ip_hash, created_at) where ip_hash is not null;
+create index if not exists rsvps_event_email_idx on public.rsvps (event_id, email);   -- emails are stored lower-case
+create index if not exists rsvps_email_recent_idx on public.rsvps (email, created_at);
+
+-- ---------- Retention job (v1.3): keeps the privacy notice true ----------
+-- Runs daily. Children's details: removed 30 days after the event. Spam-limit IP hashes: removed after 30 days.
+-- Guest registrations: deleted six years after the event. (Host accounts: six years after closure, once account closure exists.)
+create or replace function public.event_ends_at(e public.events) returns timestamptz language sql immutable as $$
+  select e.starts_at + make_interval(mins => e.duration_min)
+    + case e.repeat_freq when 'weekly' then make_interval(days => 7 * (coalesce(e.repeat_count, 1) - 1))
+                         when 'fortnightly' then make_interval(days => 14 * (coalesce(e.repeat_count, 1) - 1))
+                         when 'monthly' then make_interval(months => coalesce(e.repeat_count, 1) - 1)
+                         else interval '0' end
+$$;
+create or replace function public.run_retention() returns jsonb language plpgsql security definer set search_path = public as $$
+declare kids int; ips int; old int;
+begin
+  -- 1. Children's details (answers to questions marked is_child), 30 days after the event ends.
+  with done as (
+    select r.id, array_agg(q.label) as labels
+    from public.rsvps r join public.events e on e.id = r.event_id join public.event_questions q on q.event_id = e.id and q.is_child
+    where public.event_ends_at(e) < now() - interval '30 days' and r.answers ?| array(select q2.label from public.event_questions q2 where q2.event_id = e.id and q2.is_child)
+    group by r.id)
+  update public.rsvps r set answers = r.answers - done.labels from done where r.id = done.id;
+  get diagnostics kids = row_count;
+  -- 2. Spam-limit IP hashes after 30 days.
+  update public.rsvps set ip_hash = null where ip_hash is not null and created_at < now() - interval '30 days';
+  get diagnostics ips = row_count;
+  -- 3. Guest registrations six years after the event.
+  delete from public.rsvps r using public.events e where e.id = r.event_id and public.event_ends_at(e) < now() - interval '6 years';
+  get diagnostics old = row_count;
+  return jsonb_build_object('children_cleared', kids, 'ip_hashes_cleared', ips, 'registrations_deleted', old, 'ran_at', now());
+end $$;
+revoke all on function public.run_retention() from public, anon, authenticated;
+-- Schedule it with pg_cron (Supabase: Database > Extensions > pg_cron must be enabled). Skipped quietly if not available.
+do $$
+begin
+  if exists (select 1 from pg_available_extensions where name = 'pg_cron') then
+    create extension if not exists pg_cron;
+    perform cron.schedule('moona-retention', '15 2 * * *', 'select public.run_retention()');
+  end if;
+exception when others then raise notice 'pg_cron not set up: run select public.run_retention() daily another way (%).', sqlerrm;
+end $$;
