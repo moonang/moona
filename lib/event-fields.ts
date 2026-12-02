@@ -1,16 +1,18 @@
 import "server-only";
 import { KINDS, KIND_CAT, isCategory, zonedToIso } from "./core";
+import type { City } from "./cities";
 
 /** Fields a host fills in when creating or editing an event. */
 export type EventFields = {
   kind: string; title: string; host: string; date: string; time: string; tz: string; mins: number;
   visibility: "public" | "private"; category: string; mode: "In person" | "Online"; venue: string; capacity: number;
   hide: boolean; approval: boolean; plus: boolean; maxPlus: number; cert: boolean; cpd: number; about: string;
-  flyer: string | null; ticketUrl: string;
+  flyer: string | null; ticketUrl: string; city: string;
 };
 
 export const clean = (s: unknown, max: number) => String(s ?? "").replace(/[\u0000-\u0008\u000b-\u001f]/g, " ").trim().slice(0, max);
-const TZS = ["Africa/Lagos", "Europe/London"];
+/** Time zones a host can pick: the live cities' own, plus London for UK-based hosts. */
+export const tzOptions = (cities: City[]) => [...new Set([...cities.filter((c) => c.live).map((c) => c.tz), "Europe/London"])];
 export const DURATIONS = [60, 90, 120, 180, 480, 960, 2880];
 
 /** A ticket link on another site: https only, a real host name, no tricks. Returns "" for none, or null if invalid. */
@@ -26,13 +28,15 @@ export function cleanTicketUrl(raw: unknown): string | null {
 }
 
 /** Checks every field on the server and returns the database row (or a message for the host). */
-export function parseEventFields(input: EventFields, userId: string): { ok: true; row: Record<string, any> } | { ok: false; error: string } {
+export function parseEventFields(input: EventFields, userId: string, cities: City[]): { ok: true; row: Record<string, any> } | { ok: false; error: string } {
+  const city = cities.find((c) => c.slug === input.city && c.live);
+  if (!city) return { ok: false, error: "Choose one of the cities Moona is open in." };
   const kind = KINDS[input.kind] ? input.kind : "other";
   const title = clean(input.title, 120), host = clean(input.host, 120);
   if (title.length < 2) return { ok: false, error: "Give your event a name." };
   if (host.length < 2) return { ok: false, error: "Say who's hosting." };
   if (!/^\d{4}-\d{2}-\d{2}$/.test(input.date) || !/^\d{2}:\d{2}$/.test(input.time)) return { ok: false, error: "Pick a date and start time." };
-  const tz = TZS.includes(input.tz) ? input.tz : "Africa/Lagos";
+  const tz = tzOptions(cities).includes(input.tz) ? input.tz : city.tz;
   let startsAt: string;
   try { startsAt = zonedToIso(input.date, input.time, tz); } catch { return { ok: false, error: "That date doesn't look right." }; }
   if (Number.isNaN(Date.parse(startsAt))) return { ok: false, error: "That date doesn't look right." };
@@ -43,7 +47,7 @@ export function parseEventFields(input: EventFields, userId: string): { ok: true
   const mode = input.mode === "Online" ? "Online" : "In person";
   const venue = clean(input.venue, 300) || (mode === "Online" ? "Link sent after RSVP" : "Address to follow");
   const parts = venue.split(",").map((s) => s.trim()).filter(Boolean);
-  const area = mode === "Online" ? "Online" : parts.length > 1 ? parts.slice(-2).join(", ") : "Lagos";
+  const area = mode === "Online" ? "Online" : parts.length > 1 ? parts.slice(-2).join(", ") : city.name;
   const capacity = Math.max(1, Math.min(100000, Math.floor(+input.capacity) || 30));
   const plus = !!input.plus, maxPlus = plus ? Math.max(1, Math.min(3, Math.floor(+input.maxPlus) || 1)) : 0;
   const cert = !!input.cert, cpd = cert ? Math.max(0, Math.min(99, Math.round((+input.cpd || 0) * 2) / 2)) : 0;
@@ -61,6 +65,7 @@ export function parseEventFields(input: EventFields, userId: string): { ok: true
   return { ok: true, row: {
     kind, visibility, category, title, host_name: host, about, starts_at: startsAt, duration_min: mins, tz, mode, venue, area,
     hide_address: !!input.hide, approval: !!input.approval, allow_plus: plus, max_plus: maxPlus, capacity,
-    currency: tz === "Europe/London" ? "GBP" : "NGN", certificate: cert, cpd_hours: cpd, flyer_url: flyer, ticket_url: ticketUrl || null,
+    // Tickets are free until payments go live; currency stays NGN (GBP for London) until local currencies are added.
+    currency: tz === "Europe/London" ? "GBP" : "NGN", certificate: cert, cpd_hours: cpd, flyer_url: flyer, ticket_url: ticketUrl || null, city: city.slug,
   } };
 }

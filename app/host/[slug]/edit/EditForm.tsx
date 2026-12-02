@@ -7,6 +7,7 @@ import type { EventFields } from "@/lib/event-fields";
 import { toast } from "@/components/ui";
 import { uploadFlyer } from "@/app/create/flyer";
 import { cancelEventAction, updateEventAction } from "../../actions";
+import { TZ_LABEL, type Places } from "@/app/create/CreateWizard";
 
 const DURATIONS: [number, string][] = [[60, "1 hour"], [90, "1½ hours"], [120, "2 hours"], [180, "3 hours"], [480, "A day"], [960, "Overnight"], [2880, "A weekend"]];
 
@@ -15,7 +16,7 @@ function Switch({ on, set, title, sub }: { on: boolean; set: (v: boolean) => voi
 }
 
 /** Host edits an event after publishing, or cancels it. Guests can be emailed when the date, time or place changes. */
-export default function EditForm({ slug, userId, initial, cancelled, listing }: { slug: string; userId: string; initial: EventFields; cancelled: boolean; listing: string }) {
+export default function EditForm({ slug, userId, initial, cancelled, listing, places }: { slug: string; userId: string; initial: EventFields; cancelled: boolean; listing: string; places: Places }) {
   const router = useRouter();
   const [f, setF] = useState<EventFields>(initial);
   const [notify, setNotify] = useState(true);
@@ -69,7 +70,7 @@ export default function EditForm({ slug, userId, initial, cancelled, listing }: 
         <div className="row" style={{ gap: 12, alignItems: "end" }}>
           <label className="field" style={{ flex: 1, minWidth: 150 }}><span>Date</span><input type="date" value={f.date} onChange={(e) => up({ date: e.target.value })} /></label>
           <label className="field" style={{ flex: 1, minWidth: 120 }}><span>Starts</span><input type="time" value={f.time} onChange={(e) => up({ time: e.target.value })} /></label>
-          <label className="field" style={{ flex: 1, minWidth: 140 }}><span>Time zone</span><select value={f.tz} onChange={(e) => up({ tz: e.target.value })}><option value="Africa/Lagos">Lagos (WAT)</option><option value="Europe/London">London (UK)</option></select></label>
+          <label className="field" style={{ flex: 1, minWidth: 140 }}><span>Time zone</span><select value={f.tz} onChange={(e) => up({ tz: e.target.value })}>{places.tzs.map((z) => <option key={z} value={z}>{TZ_LABEL[z] || z}</option>)}</select></label>
           <label className="field" style={{ flex: 1, minWidth: 140 }}><span>How long</span><select value={f.mins} onChange={(e) => up({ mins: +e.target.value })}>{DURATIONS.map(([v, l]) => <option key={v} value={v}>{l}</option>)}</select></label>
         </div>
         <div className="vis" role="radiogroup" aria-label="Who can see this event">
@@ -77,6 +78,8 @@ export default function EditForm({ slug, userId, initial, cancelled, listing }: 
           <button type="button" role="radio" aria-checked={f.visibility === "private"} onClick={() => up({ visibility: "private" })}><span className="vi">🔒</span><b>Private</b><small>Only people with your link can see it.</small></button>
         </div>
         {f.visibility === "public" && <div className="field"><span>Category</span><div className="seg catseg" role="group">{CATEGORIES.map((c) => <button key={c.key} type="button" aria-pressed={f.category === c.key} onClick={() => up({ category: c.key })}>{c.emoji} {c.label}</button>)}</div></div>}
+        <label className="field"><span>City</span><select value={f.city} onChange={(e) => { const c = places.cities.find((x) => x.slug === e.target.value); up({ city: e.target.value, ...(c ? { tz: c.tz } : {}) }); }}>
+          {places.cities.map((c) => <option key={c.slug} value={c.slug}>{c.flag} {c.name}</option>)}</select></label>
         <div className="seg" role="group" aria-label="Format">{(["In person", "Online"] as const).map((m) => <button key={m} type="button" aria-pressed={f.mode === m} onClick={() => up({ mode: m })}>{m}</button>)}</div>
         <label className="field"><span>{f.mode === "Online" ? "Meeting link" : "Address"}</span><input type="text" maxLength={300} value={f.venue} onChange={(e) => up({ venue: e.target.value })} /></label>
         <label className="field"><span>Guest limit</span><input type="number" min={1} value={f.capacity} onChange={(e) => up({ capacity: Math.max(1, +e.target.value || 1) })} style={{ maxWidth: 160 }} /></label>

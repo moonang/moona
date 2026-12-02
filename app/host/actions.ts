@@ -4,6 +4,7 @@ import { userClient, isDemo } from "@/lib/supabase/server";
 import { getEventBySlug } from "@/lib/data";
 import { rsvpEmail, sendEmail, noticeEmail, sendBatch } from "@/lib/email";
 import { parseEventFields, type EventFields } from "@/lib/event-fields";
+import { getCities } from "@/lib/cities";
 
 type R = { ok: boolean; error?: string };
 
@@ -75,7 +76,7 @@ export async function updateEventAction(slug: string, fields: EventFields, notif
   if ("error" in own) return { ok: false, error: own.error };
   const { db, user, ev } = own;
   if (ev.status === "cancelled") return { ok: false, error: "This event is cancelled, so it can't be edited." };
-  const parsed = parseEventFields({ ...fields, kind: ev.kind }, user.id);
+  const parsed = parseEventFields({ ...fields, kind: ev.kind }, user.id, await getCities());
   if ("error" in parsed) return { ok: false, error: parsed.error };
   const row = parsed.row;
   const moved = Date.parse(row.starts_at) !== Date.parse(ev.starts_at);

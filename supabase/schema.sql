@@ -1,7 +1,7 @@
 -- =====================================================================
 -- Moona database schema (Supabase / Postgres)
 -- Moona is a product of Sports DNA Ltd.
--- Version 1.5 (28 Nov 2026). Safe to run again over an earlier version.
+-- Version 1.7 (1 Dec 2026). Safe to run again over an earlier version.
 -- Run this once in Supabase: Dashboard > SQL Editor > New query > paste > Run.
 -- =====================================================================
 
@@ -633,3 +633,74 @@ begin
   end if;
 exception when others then raise notice 'pg_cron not set up: run select public.run_retention() daily another way (%).', sqlerrm;
 end $$;
+
+-- ---------- v1.6 (1 Dec 2026): admin dashboard helpers ----------
+-- Headline figures for the admin overview. Admins only.
+create or replace function public.admin_stats() returns jsonb language plpgsql stable security definer set search_path = public as $$
+begin
+  if not public.is_admin() then raise exception 'Admins only' using errcode = '42501'; end if;
+  return jsonb_build_object(
+    'hosts',            (select count(distinct owner_id) from public.events),
+    'accounts',         (select count(*) from public.profiles),
+    'pro',              (select count(*) from public.profiles where pro_until > now()),
+    'events',           (select count(*) from public.events where status = 'published'),
+    'upcoming',         (select count(*) from public.events where status = 'published' and starts_at > now()),
+    'public_live',      (select count(*) from public.events where status = 'published' and visibility = 'public' and listing_status = 'approved' and starts_at > now()),
+    'pending',          (select count(*) from public.events where status = 'published' and visibility = 'public' and listing_status = 'pending'),
+    'rsvps',            (select count(*) from public.rsvps where status in ('going','maybe','pending')),
+    'rsvps_7d',         (select count(*) from public.rsvps where created_at > now() - interval '7 days'),
+    'events_7d',        (select count(*) from public.events where created_at > now() - interval '7 days'),
+    'waitlist',         (select count(*) from public.city_waitlist where notified_at is null)
+  );
+end $$;
+revoke all on function public.admin_stats() from public, anon;
+grant execute on function public.admin_stats() to authenticated;
+
+-- Hand an event the Moona team made over to a partner (by the email they signed in with). Admins only.
+create or replace function public.admin_transfer_event(p_event uuid, p_email text) returns text
+language plpgsql security definer set search_path = public, auth as $$
+declare uid uuid;
+begin
+  if not public.is_admin() then return 'not_admin'; end if;
+  select u.id into uid from auth.users u where lower(u.email) = lower(trim(p_email)) limit 1;
+  if uid is null then return 'no_user'; end if;
+  update public.events set owner_id = uid where id = p_event;
+  if not found then return 'no_event'; end if;
+  return 'ok';
+end $$;
+revoke all on function public.admin_transfer_event(uuid, text) from public, anon;
+grant execute on function public.admin_transfer_event(uuid, text) to authenticated;
+
+-- ---------- v1.7 (1 Dec 2026): cities on the site ----------
+-- One-off setup steps run once only, so re-running this file never undoes an admin's later choice.
+create table if not exists public.setup_steps (step text primary key, done_at timestamptz not null default now());
+alter table public.setup_steps enable row level security;   -- no policies: server/SQL editor only
+do $$
+begin
+  if not exists (select 1 from public.setup_steps where step = 'v1.7-open-abuja-ph-nairobi') then
+    update public.cities set live = true where slug in ('abuja', 'port-harcourt', 'nairobi');
+    insert into public.setup_steps (step) values ('v1.7-open-abuja-ph-nairobi');
+  end if;
+end $$;
+create index if not exists events_city_idx on public.events (city, visibility, listing_status, starts_at);
+
+-- Retention: waitlist emails are kept only until the "now open" email has gone (plus 30 days).
+create or replace function public.run_retention() returns jsonb language plpgsql security definer set search_path = public as $$
+declare kids int; ips int; old int; wl int;
+begin
+  with done as (
+    select r.id, array_agg(q.label) as labels
+    from public.rsvps r join public.events e on e.id = r.event_id join public.event_questions q on q.event_id = e.id and q.is_child
+    where public.event_ends_at(e) < now() - interval '30 days' and r.answers ?| array(select q2.label from public.event_questions q2 where q2.event_id = e.id and q2.is_child)
+    group by r.id)
+  update public.rsvps r set answers = r.answers - done.labels from done where r.id = done.id;
+  get diagnostics kids = row_count;
+  update public.rsvps set ip_hash = null where ip_hash is not null and created_at < now() - interval '30 days';
+  get diagnostics ips = row_count;
+  delete from public.rsvps r using public.events e where e.id = r.event_id and public.event_ends_at(e) < now() - interval '6 years';
+  get diagnostics old = row_count;
+  delete from public.city_waitlist where notified_at is not null and notified_at < now() - interval '30 days';
+  get diagnostics wl = row_count;
+  return jsonb_build_object('children_cleared', kids, 'ip_hashes_cleared', ips, 'registrations_deleted', old, 'waitlist_deleted', wl, 'ran_at', now());
+end $$;
+revoke all on function public.run_retention() from public, anon, authenticated;

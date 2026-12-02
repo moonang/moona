@@ -1,6 +1,6 @@
 # Moona: developer handover
 
-**Version 1.5** · 28 Nov 2026. File names carry the version (e.g. `Moona-v1.5-app-source.zip`). If you have files with different numbers, use the highest and discard the rest.
+**Version 1.7** · 1 Dec 2026. File names carry the version (e.g. `Moona-v1.7-app-source.zip`). If you have files with different numbers, use the highest and discard the rest.
 
 Prepared 24 November 2026. Owner: Sports DNA Ltd. Product: **moona.ng**, an event registration and guest-list app for Nigeria (Luma-style), launching for Detty December 2026.
 
@@ -21,6 +21,10 @@ Read this first, then `docs/DEVELOPER_NOTES.md` (the full spec, decisions and ch
 **Built and building cleanly (`npm run build`):** home / What's On, event pages, RSVP with email confirmation (Resend), passes with QR, share buttons (WhatsApp, Email, Facebook, X, Threads; private events one-to-one only), link-preview images with Moona branding, sign-in by email code, the Pro-only guest export route (`/api/events/[slug]/export`), demo mode when no Supabase keys are set.
 
 **New in v1.2 (28 Nov):** the **Create flow** (`/create`, 5 steps, sign-in first, flyer upload, free tickets only for now), **Hosting** (`/host`: your events; `/host/[slug]`: guest list with approve/decline, door check-in, CSV for Pro/Boost), **admin listing approvals** (`/admin`, for `is_admin` profiles), and **celebration themes** (`lib/celebrations.ts`; Detty December shows automatically from 1 December; preview any theme in your own browser with `/theme?id=detty`, back with `/theme?id=auto`). Also a database fix: see notes section 9i.
+
+**New in v1.7 (1 Dec):** **cities** on the site: Lagos, Abuja, Port Harcourt and Nairobi live (the v1.7 database setup opens the last three once), events per city, city choice in Create, themes follow each city's country, Notify me for other cities. Notes section 9l.
+
+**New in v1.6 (1 Dec):** the **admin dashboard** at `/admin` (overview, listings, featured, partners, celebrations, cities) and an **Admin** button in the header for admins. Re-run the v1.6 database setup: it adds `admin_stats()` and `admin_transfer_event()`. Details in notes section 9k.
 
 **New in v1.3 (28 Nov):** edit and cancel events (`/host/<slug>/edit`, guests emailed), "Get tickets" links to other ticketing sites, RSVP spam protection, the **privacy notice** at `/privacy`, and a daily retention job (needs pg_cron: see below). Contact email is **support@moona.ng**. Details in notes section 9j.
 

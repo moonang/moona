@@ -8,12 +8,16 @@ import { uploadFlyer, FLYER_TYPES, FLYER_MAX_MB } from "./flyer";
 import { createEventAction, type CreateInput } from "./actions";
 
 type Wiz = Omit<CreateInput, "kind"> & { kind: string | null; step: number };
+export type Places = { cities: { slug: string; name: string; tz: string; flag: string }[]; tzs: string[]; city: string };
+/** Readable names for the time zones on offer. */
+export const TZ_LABEL: Record<string, string> = { "Africa/Lagos": "West Africa (WAT)", "Africa/Nairobi": "East Africa (EAT)", "Africa/Accra": "Ghana (GMT)", "Africa/Kampala": "East Africa (EAT)", "Africa/Dar_es_Salaam": "East Africa (EAT)", "Africa/Cairo": "Egypt (EET)", "Europe/London": "London (UK)" };
 const STEP_TITLES = [<>What&apos;s the <em>occasion?</em></>, <>Name it, <em>pick a night</em></>, <>Where, and <em>who?</em></>, <>The <em>details</em></>, <>Write the <em>invitation</em></>];
 const PLACEHOLDER: Record<string, string> = { birthday: "Zara turns 7!", playdate: "Ife's Saturday Playdate", hen: "Adaeze's Hen Weekend", retreat: "Team Retreat 2027", launch: "Brightwell Shop Launch", committee: "Parents' Committee: January", workshop: "Intro to Cake Decorating", catchup: "Uni girls catch-up", training: "Ikoyi Strikers: Tuesday Training", webinar: "AI and Your Contracts: Live Webinar", lunch: "Friday Founders Lunch", sippaint: "Sip & Paint: Sunset Edition", teammeet: "Q1 Team Meetup", cinema: "Movie night: opening weekend", wedding: "Ada & Tobi's Wedding", babyshower: "Baby Okafor's Shower", naming: "Naming Ceremony for Baby Eze", dinner: "Friday Supper Club", other: "Housewarming" };
 const DURATIONS: [number, string][] = [[60, "1 hour"], [90, "1½ hours"], [120, "2 hours"], [180, "3 hours"], [480, "A day"], [960, "Overnight"], [2880, "A weekend"]];
 
-function newWiz(kind: string | null, title: string): Wiz {
-  const w: Wiz = { step: 0, kind: null, title: "", host: "", date: ymd(Date.now() + 14 * 864e5), time: "14:00", tz: "Africa/Lagos", mins: 180, repeat: "none", repeatCount: 8,
+function newWiz(kind: string | null, title: string, places: Places): Wiz {
+  const home = places.cities.find((c) => c.slug === places.city) || places.cities[0];
+  const w: Wiz = { step: 0, kind: null, title: "", host: "", date: ymd(Date.now() + 14 * 864e5), time: "14:00", tz: home?.tz || "Africa/Lagos", city: home?.slug || "lagos", mins: 180, repeat: "none", repeatCount: 8,
     visibility: "public", category: "social", mode: "In person", venue: "", capacity: 30, hide: false, approval: false, plus: true, maxPlus: 1,
     questions: [], bring: [], cert: false, cpd: 0, about: "", flyer: null, ticketUrl: "" };
   return kind ? { ...applyKind(w, kind), title } : w;
@@ -72,9 +76,9 @@ function ListEdit({ items, set, label, placeholder }: { items: string[]; set: (v
   );
 }
 
-export default function CreateWizard({ demo, userId, pro, initialKind, initialTitle }: { demo: boolean; userId: string; pro: boolean; initialKind: string | null; initialTitle: string }) {
+export default function CreateWizard({ demo, userId, pro, initialKind, initialTitle, places }: { demo: boolean; userId: string; pro: boolean; initialKind: string | null; initialTitle: string; places: Places }) {
   const router = useRouter();
-  const [w, setW] = useState<Wiz>(() => newWiz(initialKind, initialTitle));
+  const [w, setW] = useState<Wiz>(() => newWiz(initialKind, initialTitle, places));
   const [err, setErr] = useState("");
   const [busy, setBusy] = useState(false);
   const [flyerBusy, setFlyerBusy] = useState(false);
@@ -135,7 +139,7 @@ export default function CreateWizard({ demo, userId, pro, initialKind, initialTi
             <div className="row" style={{ gap: 12, alignItems: "end" }}>
               <label className="field" style={{ flex: 1, minWidth: 130 }}><span>Starts</span><input type="time" value={w.time} onChange={(e) => up({ time: e.target.value })} /></label>
               <label className="field" style={{ flex: 1, minWidth: 150 }}><span>Time zone</span>
-                <select value={w.tz} onChange={(e) => up({ tz: e.target.value })}><option value="Africa/Lagos">Lagos (WAT)</option><option value="Europe/London">London (UK)</option></select></label>
+                <select value={w.tz} onChange={(e) => up({ tz: e.target.value })}>{places.tzs.map((z) => <option key={z} value={z}>{TZ_LABEL[z] || z}</option>)}</select></label>
               <label className="field" style={{ flex: 1, minWidth: 150 }}><span>How long</span>
                 <select value={w.mins} onChange={(e) => up({ mins: +e.target.value })}>{DURATIONS.map(([v, l]) => <option key={v} value={v}>{l}</option>)}</select></label>
             </div>
@@ -157,6 +161,9 @@ export default function CreateWizard({ demo, userId, pro, initialKind, initialTi
             </div>
             {w.visibility === "public" && <div className="field"><span>Category <small>· where it shows on What&apos;s on</small></span>
               <div className="seg catseg" role="group" aria-label="Category">{CATEGORIES.map((c) => <button key={c.key} type="button" aria-pressed={w.category === c.key} onClick={() => up({ category: c.key })}>{c.emoji} {c.label}</button>)}</div></div>}
+            <label className="field"><span>City <small>· where it shows on What&apos;s on</small></span>
+              <select value={w.city} onChange={(e) => { const c = places.cities.find((x) => x.slug === e.target.value); up({ city: e.target.value, ...(c ? { tz: c.tz } : {}) }); }}>
+                {places.cities.map((c) => <option key={c.slug} value={c.slug}>{c.flag} {c.name}</option>)}</select></label>
             <div className="seg" role="group" aria-label="Format">
               {(["In person", "Online"] as const).map((m) => <button key={m} type="button" aria-pressed={w.mode === m} onClick={() => up({ mode: m })}>{m}</button>)}
             </div>

@@ -1,6 +1,7 @@
 "use server";
 import { userClient, isDemo } from "@/lib/supabase/server";
 import { clean, parseEventFields, type EventFields } from "@/lib/event-fields";
+import { getCities } from "@/lib/cities";
 
 export type CreateInput = EventFields & {
   repeat: "none" | "weekly" | "fortnightly" | "monthly"; repeatCount: number; questions: string[]; bring: string[];
@@ -17,7 +18,7 @@ export async function createEventAction(input: CreateInput): Promise<CreateResul
   const { data: { user } } = await db.auth.getUser();
   if (!user) return { ok: false, error: "Please sign in again to publish." };
 
-  const parsed = parseEventFields(input, user.id);
+  const parsed = parseEventFields(input, user.id, await getCities());
   if ("error" in parsed) return { ok: false, error: parsed.error };
   const row = parsed.row;
   if (Date.parse(row.starts_at) < Date.now() - 3600e3) return { ok: false, error: "That date has already passed. Pick a date in the future." };
@@ -39,7 +40,7 @@ export async function createEventAction(input: CreateInput): Promise<CreateResul
   let slug = "", eventId = "";
   for (let i = 0; i < 4 && !eventId; i++) {
     slug = `${slugBase(row.title)}-${suffix()}`;
-    const { data, error } = await db.from("events").insert({ ...row, ...repeat, owner_id: user.id, city: "lagos", slug }).select("id").single();
+    const { data, error } = await db.from("events").insert({ ...row, ...repeat, owner_id: user.id, slug }).select("id").single();
     if (data) eventId = data.id;
     else if (error && error.code !== "23505") {
       if (error.code === "P0001") return { ok: false, error: error.message };

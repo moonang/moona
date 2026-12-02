@@ -1,6 +1,6 @@
 # Moona: developer notes
 
-**Version 1.5** · 28 Nov 2026. The version is in every file name we send (e.g. `Moona-v1.5-app-source.zip`) and in `VERSION`. Always work from the highest number.
+**Version 1.7** · 1 Dec 2026. The version is in every file name we send (e.g. `Moona-v1.7-app-source.zip`) and in `VERSION`. Always work from the highest number.
 
 Owner: **Sports DNA Ltd** (Moona is a product of Sports DNA; no separate company). Product owner: Beverley Agbakoba-Onyejianya.
 Live domain: **moona.ng**. Keep this file current: every session that changes how Moona works updates the relevant section and the change log.
@@ -182,6 +182,25 @@ Public events are filed under one of four categories, shown as filter chips on W
 - **Retention job** (`public.run_retention()`, daily at 02:15 UTC by pg_cron): removes children's answers (questions marked `is_child`) 30 days after the event ends, clears `ip_hash` after 30 days, deletes registrations six years after the event. **Enable pg_cron first** (Supabase: Database → Extensions → pg_cron), then run the schema; if pg_cron isn't there the schema prints a notice and skips the schedule. Check runs with `select * from cron.job_run_details order by start_time desc limit 5;`. On birthday events whose questions mention a child, and on every playdate, all guest questions are marked `is_child`.
 - **Contact email** is support@moona.ng everywhere (footer, emails' reply-to, `.env.example`).
 
+## 9k. Admin dashboard (v1.6, 1 Dec 2026)
+- **Who sees it:** profiles with `is_admin = true` (set in the SQL editor; see the handover note). They get a gold **Admin** button in the header (`lib/viewer.ts` → `components/Header.tsx`). Everyone else gets "not found" at `/admin`. Every action re-checks admin on the server (`requireAdmin` in `app/admin/actions.ts`) and the database checks again with row-level security.
+- **Tabs** (`/admin?tab=…`):
+  - **Overview:** figures from `public.admin_stats()` (admins only; raises an error for anyone else) and quick links, including theme previews.
+  - **Listings:** public events waiting for approval; Approve / Decline with a note to the host.
+  - **Featured:** approved upcoming public events; Feature puts them first on What's on (`events.featured`; hosts can't set it, `guard_listing_fields`).
+  - **Partners:** the Moona team creates an event, the partner signs in once, then **Hand over** moves it to the partner's account (`public.admin_transfer_event(event, email)`, admins only; returns `ok`, `no_user`, `no_event` or `not_admin`).
+  - **Celebrations:** this year's and next year's calendar (Nigeria, as Lagos is live) with Preview, Change dates, Switch off this year and Reset. Stored in `celebration_dates` (one row per celebration per country per year; `enabled = false` switches it off). **Your own celebrations:** add (name, emoji, greeting, message, two colours, dates, button, every year, one country or all) and delete, in `custom_celebrations`.
+  - **Cities:** open or close a city (`cities.live`; Lagos stays live), see how many are waiting, and send the one-off "Moona is now open in <city>" email (`emailWaitlist`, Resend batch, marks `notified_at`). The public city picker and Notify-me form are still to be ported, so for now opening a city has no visible effect on the site.
+- Not yet: a list of all events/hosts with search, suspending accounts, refunds, Pro management. Edit Pro or admin flags in the SQL editor meanwhile.
+
+## 9l. Cities on the site (v1.7, 1 Dec 2026)
+- **Which cities are live** comes from `cities.live` (Admin → Cities). The v1.7 database setup opens **Abuja, Port Harcourt and Nairobi** once (recorded in `setup_steps`, so re-running the file never re-opens a city an admin has closed).
+- **Home:** live cities as chips (`/city/<slug>` sets the `moona-city` cookie for a year, live cities only, then returns to What's on); "What's on in <city>" lists that city's approved public events (`getPublicEvents(category, city)`); coming-soon cities sit in a fold-out list by region, each with **Notify me** (`app/waitlist-action.ts`: honeypot, valid email, non-live city, one row per city per email).
+- **Create / Edit:** a City field (live cities only; checked again on the server in `parseEventFields`) that also sets the time zone; time zones offered are the live cities' own plus London (Nairobi = East Africa Time). Area falls back to the city name. Currency stays NGN (GBP for London) until payments and local currencies come; tickets are free for now, so nothing is charged.
+- **Celebrations follow the visitor's city:** `getActiveCelebration` passes the city's country, so Nairobi gets Kenya's calendar (Madaraka, Mashujaa, Jamhuri, Kenyan Eid wording; no Detty December), Abuja and Port Harcourt Nigeria's.
+- **Privacy:** the notice now covers the waitlist (one email, deleted within 30 days of sending; `run_retention()` does it) and the city cookie.
+- `lib/cities.ts` has a built-in list for demo mode; the database is the real source.
+
 ## 10. Deploy
 1. Supabase: new project → SQL editor → run `supabase/schema.sql` → Auth → enable Email OTP; set the email template to show the 6-digit code.
 2. Make the first admin: run the `update public.profiles set is_admin = true ...` line at the bottom of the schema with the owner's email (after they sign in once).
@@ -205,6 +224,8 @@ Public events are filed under one of four categories, shown as filter chips on W
 ## 13. Change log
 
 **Versions.** Each new set of files gets the next number: v1.0, v1.1, v1.2… The same number goes on the app code, design file, database setup, these notes and the handover note, so all files with one number belong together. Dated entries below are the detail; this list is the summary.
+- **v1.7** (1 Dec 2026): cities live on the site: Lagos, Abuja, Port Harcourt and Nairobi (city chips on Home, events per city, city and time zone in Create and Edit, celebration themes follow the city's country, Notify me for coming-soon cities). See 9l.
+- **v1.6** (1 Dec 2026): admin dashboard at /admin with an Admin link in the header for admins: overview figures, listings, featured, partners (hand events over), celebrations (preview, move dates, switch off, add your own), cities (open/close, email the waitlist). See 9k.
 - **v1.5** (28 Nov 2026): privacy notice gives Sports DNA's place of business as Lagos, Nigeria. The registered address is deliberately not published.
 - **v1.4** (28 Nov 2026): privacy notice now shows Sports DNA Ltd's RC number (8323820, from the CAC certificate). Registered address still to come.
 - **v1.3** (28 Nov 2026): edit and cancel events (guests emailed), ticket links to other sites, RSVP spam protection, privacy notice published at /privacy, daily retention job, contact email now support@moona.ng. See 9j.

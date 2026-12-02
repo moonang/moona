@@ -6,7 +6,7 @@ export const metadata = { title: "Privacy policy", description: "What personal d
 // When known, set them here and they appear in P1.
 const COMPANY = { name: "Sports DNA Ltd", rc: "8323820", place: "Lagos, Nigeria" };   // RC from the CAC certificate of incorporation (7 Mar 2025)
 const CONTACT = "support@moona.ng";
-const UPDATED = "28 November 2026";
+const UPDATED = "1 December 2026";
 
 /** Privacy notice for moona.ng. Source text: "Moona legal notices (draft for review)", Privacy Policy P1 to P12,
  *  with the decisions taken on 28 Nov 2026 (children's details 30 days, controller split as drafted, replies within 30 days). */
@@ -28,6 +28,7 @@ export default function Privacy() {
           <tr><td>Children attending</td><td>Details a parent or guardian enters (such as name, age, allergies, who collects them) and the time consent was given</td><td>So the host can look after the child safely</td></tr>
           <tr><td>Hosts</td><td>Name, email, event details, uploaded flyers, bank details for payouts, plan and payment history</td><td>To run your events, pay you, and manage your plan</td></tr>
           <tr><td>Payments</td><td>Amount, reference and status from Monnify (we do not see or store full card details)</td><td>To confirm tickets and plans, and handle refunds</td></tr>
+          <tr><td>People waiting for their city</td><td>Email address and the city you chose</td><td>To send you one email when Moona opens there; nothing else</td></tr>
           <tr><td>Technical</td><td>Sign-in cookies, device and browser type, IP address, error logs; for RSVPs, a one-way coded version of your IP address that can&apos;t be turned back into the address</td><td>To keep you signed in, keep Moona secure, and stop fake or automated RSVPs</td></tr>
         </tbody>
       </table></div>
@@ -56,6 +57,7 @@ export default function Privacy() {
         <li>Guest registrations: <b>six years</b> after the event, then deleted.</li>
         <li>Children&apos;s details: <b>30 days</b> after the event, then deleted.</li>
         <li>The coded IP address used to stop fake RSVPs: <b>30 days</b>.</li>
+        <li>&quot;Tell me when my city opens&quot; emails: until we send that email, then deleted within 30 days.</li>
         <li>Host accounts: while the account is open, then <b>six years</b> after it closes.</li>
         <li>Payment and tax records: <b>six years</b>.</li>
       </ol>
@@ -70,7 +72,7 @@ export default function Privacy() {
       <p>If you are unhappy with how we handle your data, contact us first. You can also complain to the Nigeria Data Protection Commission (<a href="https://ndpc.gov.ng" target="_blank" rel="noopener">ndpc.gov.ng</a>).</p>
 
       <h2>P11. Cookies and storage</h2>
-      <p>We use essential cookies to keep you signed in, and your browser&apos;s storage to remember your settings (such as Day or Night mode, or a greeting you have closed) and the passes you have saved on that device. We do not use advertising or tracking cookies.</p>
+      <p>We use essential cookies to keep you signed in and to remember the city you chose, and your browser&apos;s storage to remember your settings (such as Day or Night mode, or a greeting you have closed) and the passes you have saved on that device. We do not use advertising or tracking cookies.</p>
 
       <h2>P12. Changes</h2>
       <p>We will post updates here and, for significant changes, tell you by email.</p>

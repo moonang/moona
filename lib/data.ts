@@ -33,12 +33,13 @@ async function countsFor(ids: string[]) {
 
 // ---------- reads ----------
 /** Public, approved events for What's on, optionally for one category. */
-export async function getPublicEvents(category?: Category): Promise<EventVM[]> {
-  if (isDemo()) return DEMO_EVENTS.filter((e) => e.visibility === "public" && (!category || e.category === category)).sort((a, b) => a.start.localeCompare(b.start));
+export async function getPublicEvents(category?: Category, city = "lagos"): Promise<EventVM[]> {
+  if (isDemo()) return DEMO_EVENTS.filter((e) => e.visibility === "public" && city === "lagos" && (!category || e.category === category)).sort((a, b) => a.start.localeCompare(b.start));
   let q = adminClient().from("events").select(EVENT_SELECT)
     .eq("visibility", "public").eq("status", "published").eq("listing_status", "approved")
     .gte("starts_at", new Date(Date.now() - 6 * 3600e3).toISOString());
   if (category) q = q.eq("category", category);
+  q = q.eq("city", city);
   const { data, error } = await q.order("featured", { ascending: false }).order("starts_at").limit(60);
   if (error) throw error;
   const counts = await countsFor((data || []).map((e) => e.id));

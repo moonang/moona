@@ -4,6 +4,8 @@ import CelebBanner from "@/components/CelebBanner";
 import { getActiveCelebration } from "@/lib/celebrations-server";
 import { CATEGORIES, isCategory, money, moonInfo, untilLabel } from "@/lib/core";
 import { Moon, Poster } from "@/components/Poster";
+import { getCities, getCurrentCity } from "@/lib/cities";
+import NotifyMe from "@/components/NotifyMe";
 
 export const revalidate = 60; // refresh What's On every minute
 
@@ -15,7 +17,10 @@ function priceFrom(tiers: { price: number }[], cur: "NGN" | "GBP") {
 export default async function Home({ searchParams }: { searchParams: Promise<{ cat?: string }> }) {
   const { cat } = await searchParams;
   const category = isCategory(cat) ? cat : undefined;   // ?cat=business|learning|social|family; anything else shows all
-  const events = await getPublicEvents(category);
+  const [city, cities] = await Promise.all([getCurrentCity(), getCities()]);
+  const events = await getPublicEvents(category, city.slug);
+  const live = cities.filter((c) => c.live), soon = cities.filter((c) => !c.live);
+  const regions = [...new Set(soon.map((c) => c.region))];
   const current = CATEGORIES.find((c) => c.key === category);
   const mi = moonInfo(new Date().toISOString());
   const cel = await getActiveCelebration();
@@ -33,7 +38,11 @@ export default async function Home({ searchParams }: { searchParams: Promise<{ c
       </section>
 
       <section className="sec">
-        <div className="sec-h"><h2>What's on in <em>Lagos</em></h2><span className="dim small">Public · anyone can join</span></div>
+        <div className="sec-h" id="whats-on"><h2>What's on in <em>{city.name}</em></h2><span className="dim small">Public · anyone can join</span></div>
+        <nav className="citychips" aria-label="Choose a city">
+          {live.map((c) => <a key={c.slug} href={`/city/${c.slug}`} className={c.slug === city.slug ? "on" : ""} aria-current={c.slug === city.slug ? "true" : undefined}>{c.flag} {c.name}</a>)}
+          {soon.length > 0 && <a href="#more-cities" className="more">More cities</a>}
+        </nav>
         <nav className="catchips" aria-label="Filter by category">
           <Link href="/" scroll={false} aria-current={!category ? "page" : undefined} className={!category ? "on" : ""}>✨ All</Link>
           {CATEGORIES.map((c) => (
@@ -50,9 +59,23 @@ export default async function Home({ searchParams }: { searchParams: Promise<{ c
             ))}
           </div>
         ) : (
-          <div className="empty"><h3>{current ? `No ${current.label.toLowerCase()} events yet` : "Nothing listed yet"}</h3><p style={{ margin: 0 }}>Be the first: make your event public and it appears here.</p><Link className="btn gold" href="/create">Plan something</Link></div>
+          <div className="empty"><h3>{current ? `No ${current.label.toLowerCase()} events in ${city.name} yet` : `Nothing listed in ${city.name} yet`}</h3><p style={{ margin: 0 }}>Be the first: make your event public and it appears here.</p><Link className="btn gold" href="/create">Plan something</Link></div>
         )}
       </section>
+
+      {soon.length > 0 && (
+        <section className="sec" id="more-cities">
+          <details className="soonlist">
+            <summary><b>Coming soon to more of Africa</b><span className="dim small"> · tap to see cities and get told when yours opens</span></summary>
+            {regions.map((r) => (
+              <div key={r} className="stack" style={{ gap: 8, marginTop: 12 }}>
+                <div className="eyebrow">{r}</div>
+                {soon.filter((c) => c.region === r).map((c) => <NotifyMe key={c.slug} slug={c.slug} name={`${c.flag} ${c.name}`} />)}
+              </div>
+            ))}
+          </details>
+        </section>
+      )}
 
       <footer className="foot">
         <div>Moona is a product of <b>Sports DNA Ltd</b>, Lagos.</div>

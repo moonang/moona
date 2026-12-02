@@ -2,11 +2,12 @@ import "server-only";
 import { cache } from "react";
 import { cookies } from "next/headers";
 import { adminClient, isDemo } from "./supabase/server";
+import { getCurrentCity } from "./cities";
 import { activeCelebration, type ActiveCeleb, type CelebOverride, type CustomCeleb } from "./celebrations";
 
 export const PREVIEW_COOKIE = "moona-theme-preview";
 
-/** Today's theme for Lagos (the only live city so far). Admin corrections and admin-made themes come from the database.
+/** Today's theme for the visitor's city. Admin corrections and admin-made themes come from the database.
  *  A preview cookie (set by /theme?id=...) shows a chosen theme in that browser only, for checking before the day. */
 export const getActiveCelebration = cache(async function getActiveCelebration(): Promise<ActiveCeleb | null> {
   let overrides: CelebOverride[] = [], custom: CustomCeleb[] = [];
@@ -23,6 +24,7 @@ export const getActiveCelebration = cache(async function getActiveCelebration():
   }
   let preview: string | undefined;
   try { preview = (await cookies()).get(PREVIEW_COOKIE)?.value; } catch {}
-  try { return activeCelebration({ cc: "NG", country: "Nigeria", city: "Lagos", overrides, custom, preview: preview && /^[a-z0-9-]{2,60}$/.test(preview) ? preview : undefined }); }
+  const city = await getCurrentCity();   // themes follow the visitor's city: Nairobi gets Kenya's days, Abuja Nigeria's
+  try { return activeCelebration({ cc: city.cc, country: city.country, city: city.name, overrides, custom, preview: preview && /^[a-z0-9-]{2,60}$/.test(preview) ? preview : undefined }); }
   catch { return null; }
 });

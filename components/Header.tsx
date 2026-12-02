@@ -11,7 +11,7 @@ function themedLogo(rings?: string[], moons?: string[]) {
   return LOGO_INNER.replace(/fill="#FF1F8E"/g, () => `fill="${ok(rings?.[r++]) || "#FF1F8E"}"`).replace(/fill="#FFC41F"/g, () => `fill="${ok(moons?.[m++]) || "#FFC41F"}"`);
 }
 
-export default function Header({ rings, moons, title }: { rings?: string[]; moons?: string[]; title?: string }) {
+export default function Header({ rings, moons, title, isAdmin }: { rings?: string[]; moons?: string[]; title?: string; isAdmin?: boolean }) {
   return (
     <header className="head">
       <Link className="logo" href="/" aria-label="Moona home" title={title || undefined}>
@@ -19,7 +19,10 @@ export default function Header({ rings, moons, title }: { rings?: string[]; moon
           dangerouslySetInnerHTML={{ __html: themedLogo(rings, moons) }} />
       </Link>
       <Nav />
-      <ModeToggle />
+      <div className="headtools">
+        {isAdmin && <Link className="adminpill" href="/admin">Admin</Link>}
+        <ModeToggle />
+      </div>
     </header>
   );
 }

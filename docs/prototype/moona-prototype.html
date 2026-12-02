@@ -857,14 +857,14 @@ function renderHome(){
     <div class="sec-h"><h2>You're <em>hosting</em></h2><a class="dim small" href="#hosting">See all</a></div>
     <div class="stack" style="gap:10px">${mine.slice(0,3).map(hostRow).join("")}</div>
   </section>
-  <footer class="foot"><div>Moona is a product of <b>Sports DNA Ltd</b>, Lagos. <span class="dim">Design v1.5</span></div><div class="row" style="gap:14px"><a href="#" data-soon>Terms</a><a href="#" data-soon>Privacy</a><a href="#" data-soon>Refunds</a><a href="#" data-soon>Contact</a><a href="#" data-celebs>🎉 Celebration themes</a></div></footer>`;
+  <footer class="foot"><div>Moona is a product of <b>Sports DNA Ltd</b>, Lagos. <span class="dim">Design v1.7</span></div><div class="row" style="gap:14px"><a href="#" data-soon>Terms</a><a href="#" data-soon>Privacy</a><a href="#" data-soon>Refunds</a><a href="#" data-soon>Contact</a><a href="#" data-celebs>🎉 Celebration themes</a></div></footer>`;
   paint();
 }
 function whatsOn(list){
   const shown = currentCat === "all" ? list : list.filter(ev => catOf(ev) === currentCat), c = catObj(currentCat);
   return `${catChips(list)}<div id="whatsOnList">${shown.length ? `<div class="carousel">${shown.map(ev => `<div>${posterHTML(ev,"card","#event-"+ev.id)}
       <div class="meta-under"><span>${esc(priceFrom(ev))}</span><span>${c ? "" : `${catObj(catOf(ev)).emoji} `}${esc(untilLabel(ev.start))}</span></div></div>`).join("")}</div>`
-    : `<div class="ccard soonbox"><div style="font-size:30px">${c.emoji}</div><b style="font-size:17px">No ${c.label.toLowerCase()} events in ${esc(cityObj().name)} yet</b><p class="dim small" style="margin:4px 0 10px">Be the first to host one.</p><a class="btn gold sm" href="#create">Plan something</a></div>`}</div>`;
+    : `<div class="ccard soonbox"><div style="font-size:30px">${c ? c.emoji : "🌙"}</div><b style="font-size:17px">${c ? `No ${c.label.toLowerCase()} events` : "Nothing listed"} in ${esc(cityObj().name)} yet</b><p class="dim small" style="margin:4px 0 10px">Be the first to host one.</p><a class="btn gold sm" href="#create">Plan something</a></div>`}</div>`;
 }
 document.addEventListener("click", e => { const b = e.target.closest(".catchips [data-cat]"); if (!b) return; currentCat = b.dataset.cat; renderHome(); revealCityChip(); setTimeout(() => { const on = $(".catchips .on"), row = $(".catchips"); if (on && row) row.scrollLeft = on.offsetLeft - row.clientWidth/2 + on.clientWidth/2; }, 30); });
 function hostRow(ev){
@@ -1874,12 +1874,12 @@ document.addEventListener("click", e => {
 /* ---------- Cities across Africa (What's On is per city) ---------- */
 const CITIES = [
   { slug:"lagos",         name:"Lagos",         country:"Nigeria",  cc:"NG", flag:"🇳🇬", region:"West Africa",  tz:"Africa/Lagos",         cur:"NGN", live:true },
-  { slug:"abuja",         name:"Abuja",         country:"Nigeria",  cc:"NG", flag:"🇳🇬", region:"West Africa",  tz:"Africa/Lagos",         cur:"NGN", live:false },
-  { slug:"port-harcourt", name:"Port Harcourt", country:"Nigeria",  cc:"NG", flag:"🇳🇬", region:"West Africa",  tz:"Africa/Lagos",         cur:"NGN", live:false },
+  { slug:"abuja",         name:"Abuja",         country:"Nigeria",  cc:"NG", flag:"🇳🇬", region:"West Africa",  tz:"Africa/Lagos",         cur:"NGN", live:true },
+  { slug:"port-harcourt", name:"Port Harcourt", country:"Nigeria",  cc:"NG", flag:"🇳🇬", region:"West Africa",  tz:"Africa/Lagos",         cur:"NGN", live:true },
   { slug:"enugu",         name:"Enugu",         country:"Nigeria",  cc:"NG", flag:"🇳🇬", region:"West Africa",  tz:"Africa/Lagos",         cur:"NGN", live:false },
   { slug:"ibadan",        name:"Ibadan",        country:"Nigeria",  cc:"NG", flag:"🇳🇬", region:"West Africa",  tz:"Africa/Lagos",         cur:"NGN", live:false },
   { slug:"accra",         name:"Accra",         country:"Ghana",    cc:"GH", flag:"🇬🇭", region:"West Africa",  tz:"Africa/Accra",         cur:"GHS", live:false },
-  { slug:"nairobi",       name:"Nairobi",       country:"Kenya",    cc:"KE", flag:"🇰🇪", region:"East Africa",  tz:"Africa/Nairobi",       cur:"KES", live:false },
+  { slug:"nairobi",       name:"Nairobi",       country:"Kenya",    cc:"KE", flag:"🇰🇪", region:"East Africa",  tz:"Africa/Nairobi",       cur:"KES", live:true },
   { slug:"kampala",       name:"Kampala",       country:"Uganda",   cc:"UG", flag:"🇺🇬", region:"East Africa",  tz:"Africa/Kampala",       cur:"UGX", live:false },
   { slug:"dar-es-salaam", name:"Dar es Salaam", country:"Tanzania", cc:"TZ", flag:"🇹🇿", region:"East Africa",  tz:"Africa/Dar_es_Salaam", cur:"TZS", live:false },
   { slug:"cairo",         name:"Cairo",         country:"Egypt",    cc:"EG", flag:"🇪🇬", region:"North Africa", tz:"Africa/Cairo",         cur:"EGP", live:false },

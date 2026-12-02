@@ -397,3 +397,30 @@ canvas.fx{position:fixed; inset:0; width:100vw; height:100vh; pointer-events:non
 .legal table{border-collapse:collapse; width:100%; min-width:520px; font-size:14px}
 .legal th, .legal td{border:1px solid var(--line2); padding:8px 10px; text-align:left; vertical-align:top}
 .legal th{background:var(--card)}
+/* Header: Admin link (admins only) */
+.headtools{display:flex; align-items:center; gap:8px}
+.adminpill{font-size:13px; font-weight:700; padding:8px 12px; border-radius:999px; background:var(--gold); color:#1B0838; text-decoration:none}
+/* Admin dashboard */
+.atabs{display:flex; gap:6px; overflow-x:auto; margin:6px -20px 16px; padding:0 20px; scrollbar-width:none}
+.atabs::-webkit-scrollbar{display:none}
+.atabs a{flex:none; font-size:13.5px; font-weight:600; padding:8px 13px; border-radius:999px; background:var(--card); border:1px solid var(--line2); color:var(--dim); text-decoration:none}
+.atabs a.on{background:var(--tx); color:var(--bg); border-color:var(--tx)}
+.atabs a b{margin-left:5px; font-size:11px; background:var(--gold); color:#1B0838; padding:1px 6px; border-radius:999px}
+.stats{display:grid; grid-template-columns:repeat(auto-fill,minmax(150px,1fr)); gap:10px}
+.stat{border:1px solid var(--line2); border-radius:16px; padding:12px 14px; background:var(--card)}
+.stat b{display:block; font-size:26px; line-height:1.1}
+.stat span{font-size:13px; color:var(--dim)}
+.arow{display:grid; gap:6px; border:1px solid var(--line2); border-radius:16px; padding:12px 14px; background:var(--card)}
+.arow.off{opacity:.55}
+.aform{display:grid; gap:10px; border:1px solid var(--line2); border-radius:18px; padding:14px; background:var(--card)}
+.aform .two{display:grid; grid-template-columns:1fr 1fr; gap:10px}
+/* Cities (v1.7) */
+.citychips{display:flex; gap:6px; overflow-x:auto; padding:0 20px 10px; margin:0 -20px; scrollbar-width:none}
+.citychips::-webkit-scrollbar{display:none}
+.citychips a{flex:none; font-size:14px; font-weight:600; padding:8px 13px; border-radius:999px; border:1px solid var(--line2); background:var(--card); color:var(--tx); text-decoration:none; white-space:nowrap}
+.citychips a.on{border-color:var(--gold); background:var(--gold-soft, rgba(255,196,31,.14))}
+.citychips a.more{color:var(--dim); border-style:dashed}
+.soonlist{border:1px solid var(--line2); border-radius:20px; padding:14px 16px; background:var(--card)}
+.soonlist summary{cursor:pointer; list-style:none}
+.soonlist summary::-webkit-details-marker{display:none}
+.soonrow{border-top:1px solid var(--line2); padding-top:10px}

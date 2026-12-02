@@ -6,6 +6,7 @@ import "@fontsource/sora/800.css";
 import "./globals.css";
 import Header from "@/components/Header";
 import { getActiveCelebration } from "@/lib/celebrations-server";
+import { getViewer } from "@/lib/viewer";
 import { stripCss } from "@/lib/celebrations";
 
 const site = process.env.NEXT_PUBLIC_SITE_URL || "https://moona.ng";
@@ -24,13 +25,13 @@ const modeScript = `try{var p=localStorage.getItem("moona-mode")||"auto";var d=p
 
 export default async function RootLayout({ children }: { children: React.ReactNode }) {
   // Celebration theme for today: logo colours, a strip under the header, and (on Home) a greeting.
-  const cel = await getActiveCelebration();
+  const [cel, viewer] = await Promise.all([getActiveCelebration(), getViewer()]);
   return (
     <html lang="en-GB" data-font="sora" suppressHydrationWarning className={cel ? `celebrating${cel.bold ? " cel-bold" : ""}` : undefined}
       style={cel ? ({ ["--cel-strip" as any]: stripCss(cel.strip) } as React.CSSProperties) : undefined}>
       <head><script dangerouslySetInnerHTML={{ __html: modeScript }} /></head>
       <body>
-        <Header rings={cel?.rings} moons={cel?.moons} title={cel?.hi} />
+        <Header rings={cel?.rings} moons={cel?.moons} title={cel?.hi} isAdmin={viewer.isAdmin} />
         <main className="wrap">{children}</main>
       </body>
     </html>
