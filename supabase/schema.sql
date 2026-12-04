@@ -1,7 +1,7 @@
 -- =====================================================================
 -- Moona database schema (Supabase / Postgres)
 -- Moona is a product of Sports DNA Ltd.
--- Version 1.12 (4 Dec 2026). Safe to run again over an earlier version.
+-- Version 1.13 (4 Dec 2026). Safe to run again over an earlier version.
 -- Run this once in Supabase: Dashboard > SQL Editor > New query > paste > Run.
 -- =====================================================================
 
@@ -939,3 +939,66 @@ begin
 end $$;
 drop trigger if exists rsvps_guard_after_end on public.rsvps;
 create trigger rsvps_guard_after_end before insert on public.rsvps for each row execute function public.guard_rsvp_after_end();
+
+-- =====================================================================
+-- v1.13 (4 Dec 2026): moderation (take an event down, suspend a host), guests cancel their own place.
+-- =====================================================================
+-- 'removed' = taken down by Moona (Terms T9, T10): hidden everywhere, link shows "not found".
+alter table public.events drop constraint if exists events_status_check;
+alter table public.events add constraint events_status_check check (status in ('draft','published','cancelled','removed'));
+alter table public.events add column if not exists removed_reason text;
+
+-- A suspended host can't create events or sell tickets (Terms T7.6, T10). Only admins or Moona's server change it.
+alter table public.profiles add column if not exists suspended_at timestamptz;
+alter table public.profiles add column if not exists suspended_reason text;
+
+create or replace function public.guard_profile_plan() returns trigger language plpgsql as $$
+begin
+  if not public.is_admin() and not public.request_trusted() then
+    new.pro_until := old.pro_until; new.is_admin := old.is_admin;
+    new.pro_price_ngn := old.pro_price_ngn; new.pro_price_locked_until := old.pro_price_locked_until;
+    new.pro_trial_used_at := old.pro_trial_used_at;
+    new.suspended_at := old.suspended_at; new.suspended_reason := old.suspended_reason;
+  end if;
+  -- Bank details and the seller terms only ever come from Moona's server after Monnify has checked the account.
+  if not public.request_trusted() then
+    new.payout_subaccount := old.payout_subaccount; new.payout_bank := old.payout_bank;
+    new.payout_account_name := old.payout_account_name; new.payout_last4 := old.payout_last4; new.payout_set_at := old.payout_set_at;
+    new.payout_terms_version := old.payout_terms_version; new.payout_env := old.payout_env;
+  end if;
+  return new;
+end $$;
+
+create or replace function public.guard_suspended_host() returns trigger language plpgsql security definer set search_path = public as $$
+begin
+  -- New events only: a suspended host can still edit or cancel existing ones (and so tell their guests).
+  if tg_op = 'INSERT' and not public.is_admin() and not public.request_trusted()
+     and exists (select 1 from public.profiles p where p.id = new.owner_id and p.suspended_at is not null) then
+    raise exception 'Your account is suspended. Email support@moona.ng.' using errcode = 'P0001';
+  end if;
+  -- Only admins (or Moona's server) take an event down or bring it back.
+  if tg_op = 'UPDATE' and not public.is_admin() and not public.request_trusted()
+     and (new.status = 'removed') is distinct from (old.status = 'removed') then
+    new.status := old.status; new.removed_reason := old.removed_reason;
+  end if;
+  if tg_op = 'INSERT' and new.status = 'removed' and not public.is_admin() then new.status := 'published'; end if;
+  return new;
+end $$;
+drop trigger if exists events_guard_suspended on public.events;
+create trigger events_guard_suspended before insert or update on public.events for each row execute function public.guard_suspended_host();
+
+-- Admin lookup of a host by their sign-in email.
+create or replace function public.admin_user_by_email(e text) returns uuid language plpgsql stable security definer set search_path = public, auth as $$
+begin
+  if not public.is_admin() then raise exception 'Admins only' using errcode = '42501'; end if;
+  return (select id from auth.users where lower(email) = lower(trim(e)) limit 1);
+end $$;
+revoke all on function public.admin_user_by_email(text) from public, anon;
+grant execute on function public.admin_user_by_email(text) to authenticated;
+
+-- Guests may hold several cancelled replies; the "one reply per email" check only counts live ones (unchanged).
+-- Admins can see and moderate every profile (suspension). Payout fields stay server-only (guard_profile_plan).
+drop policy if exists "admin reads profiles" on public.profiles;
+create policy "admin reads profiles" on public.profiles for select using (public.is_admin());
+drop policy if exists "admin updates profiles" on public.profiles;
+create policy "admin updates profiles" on public.profiles for update using (public.is_admin());

@@ -127,3 +127,35 @@ export async function emailWaitlist(slug: string): Promise<R> {
   done("cities");
   return sent ? { ok: true, note: `Emailed ${sent} ${sent === 1 ? "person" : "people"}.` } : { ok: false, error: "Emails didn't send. Check the Resend settings." };
 }
+
+// ---------- moderation (Terms T9, T10) ----------
+/** Take an event down: hidden from What's on, its link shows "not found", no RSVPs. The host still sees it, marked removed. */
+export async function takeDownEvent(ref: string, reason: string): Promise<R> {
+  const a = await requireAdmin(); if ("error" in a) return { ok: false, error: a.error };
+  const slug = slugFrom(ref);
+  const why = String(reason || "").trim().slice(0, 300);
+  if (!why) return { ok: false, error: "Give a short reason (the host sees it)." };
+  const { data, error } = await a.db.from("events").update({ status: "removed", removed_reason: why, featured: false }).eq("slug", slug).neq("status", "removed").select("title").maybeSingle();
+  if (error) return { ok: false, error: "Couldn't save that." };
+  if (!data) return { ok: false, error: "No live event has that link." };
+  revalidatePath(`/e/${slug}`); revalidatePath("/"); done("moderation");
+  return { ok: true, note: `Taken down: ${data.title}` };
+}
+export async function restoreEvent(slug: string): Promise<R> {
+  const a = await requireAdmin(); if ("error" in a) return { ok: false, error: a.error };
+  const { data, error } = await a.db.from("events").update({ status: "published", removed_reason: null }).eq("slug", slugFrom(slug)).eq("status", "removed").select("title").maybeSingle();
+  if (error || !data) return { ok: false, error: "Couldn't restore that event." };
+  revalidatePath(`/e/${slugFrom(slug)}`); revalidatePath("/"); done("moderation");
+  return { ok: true, note: `Restored: ${data.title}` };
+}
+/** Suspend a host by their sign-in email: no new events, no ticket sales. Their existing events stay unless taken down. */
+export async function setSuspended(email: string, on: boolean, reason = ""): Promise<R> {
+  const a = await requireAdmin(); if ("error" in a) return { ok: false, error: a.error };
+  const { data: uid } = await a.db.rpc("admin_user_by_email", { e: String(email || "").slice(0, 200) });
+  if (!uid) return { ok: false, error: "No account uses that email." };
+  if (on && !String(reason).trim()) return { ok: false, error: "Give a short reason (the host sees it)." };
+  const { error } = await a.db.from("profiles").update(on ? { suspended_at: new Date().toISOString(), suspended_reason: String(reason).trim().slice(0, 300) } : { suspended_at: null, suspended_reason: null }).eq("id", uid);
+  if (error) return { ok: false, error: "Couldn't save that." };
+  done("moderation");
+  return { ok: true, note: on ? `Suspended ${email}` : `Unsuspended ${email}` };
+}

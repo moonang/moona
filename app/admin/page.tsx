@@ -1,4 +1,5 @@
 import Link from "next/link";
+import SignOut from "@/components/SignOut";
 import { notFound, redirect } from "next/navigation";
 import { isDemo, userClient } from "@/lib/supabase/server";
 import { dayLabel, timeLabel, tzShort, KINDS, ymd, money } from "@/lib/core";
@@ -6,13 +7,13 @@ import { paymentsReady, isSandbox } from "@/lib/monnify";
 import { vatIn } from "@/lib/legal";
 import { celebrationCalendar, type CelebOverride, type CustomCeleb } from "@/lib/celebrations";
 import { ListingButtons } from "../host/[slug]/GuestButtons";
-import { setFeatured, setBoost, resetCelebration, saveCelebrationDates, deleteCustomCelebration, setCityLive, emailWaitlist } from "./actions";
-import { Act, TransferForm, DatesForm, CustomForm, BoostForm } from "./ui";
+import { setFeatured, setBoost, restoreEvent, resetCelebration, saveCelebrationDates, deleteCustomCelebration, setCityLive, emailWaitlist } from "./actions";
+import { Act, TransferForm, DatesForm, CustomForm, BoostForm, ModerationForms } from "./ui";
 
 export const metadata = { title: "Admin", robots: { index: false } };
 export const dynamic = "force-dynamic";
 
-const TABS: [string, string][] = [["overview", "Overview"], ["listings", "Listings"], ["featured", "Featured"], ["payments", "Payments"], ["boosts", "Boosts"], ["partners", "Partners"], ["celebrations", "Celebrations"], ["cities", "Cities"]];
+const TABS: [string, string][] = [["overview", "Overview"], ["listings", "Listings"], ["featured", "Featured"], ["payments", "Payments"], ["moderation", "Moderation"], ["boosts", "Boosts"], ["partners", "Partners"], ["celebrations", "Celebrations"], ["cities", "Cities"]];
 const fmtD = (d: string) => new Date(d + "T12:00:00Z").toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" });
 
 /** Moona admin dashboard. Only profiles with is_admin = true get here; everyone else sees "not found". */
@@ -29,7 +30,7 @@ export default async function Admin({ searchParams }: { searchParams: Promise<{ 
 
   return (
     <section className="sec" style={{ maxWidth: 820 }}>
-      <h1 style={{ fontSize: "clamp(28px,6vw,42px)", margin: "0 0 4px" }}>Moona <em>admin</em></h1>
+      <div className="row between" style={{ alignItems: "center", gap: 10 }}><h1 style={{ fontSize: "clamp(28px,6vw,42px)", margin: "0 0 4px" }}>Moona <em>admin</em></h1><SignOut /></div>
       <nav className="atabs" aria-label="Admin sections">
         {TABS.map(([k, l]) => <Link key={k} href={`/admin?tab=${k}`} className={tab === k ? "on" : ""} aria-current={tab === k ? "page" : undefined}>{l}{k === "listings" && pendingCount ? <b>{pendingCount}</b> : null}</Link>)}
       </nav>
@@ -37,6 +38,7 @@ export default async function Admin({ searchParams }: { searchParams: Promise<{ 
       {tab === "listings" && <Listings db={db} />}
       {tab === "featured" && <Featured db={db} />}
       {tab === "payments" && <Payments db={db} />}
+      {tab === "moderation" && <Moderation db={db} />}
       {tab === "boosts" && <Boosts db={db} />}
       {tab === "partners" && <Partners db={db} userId={user.id} />}
       {tab === "celebrations" && <Celebrations db={db} />}
@@ -102,6 +104,28 @@ async function Featured({ db }: { db: any }) {
           <div className="dim small">{e.category} · by {e.host_name} · {dayLabel(e.starts_at, e.tz)} · <Link href={`/e/${e.slug}`} target="_blank">open</Link></div>
         </div>
       ))}
+    </div>
+  );
+}
+
+async function Moderation({ db }: { db: any }) {
+  const [{ data: removed }, { data: suspended }] = await Promise.all([
+    db.from("events").select("id, slug, title, host_name, removed_reason, updated_at").eq("status", "removed").order("updated_at", { ascending: false }).limit(50),
+    db.from("profiles").select("id, display_name, suspended_at, suspended_reason").not("suspended_at", "is", null).order("suspended_at", { ascending: false }).limit(50),
+  ]);
+  return (
+    <div className="stack" style={{ gap: 14 }}>
+      <div className="arow"><b>Moderation</b><span className="small dim">Use when an event or host breaks the Terms (T9, T10), for example a fake event or a host who won&apos;t pay refunds. Taking an event down hides it everywhere and closes RSVPs; suspending a host stops new events and ticket sales.</span></div>
+      <ModerationForms />
+      <h3 style={{ margin: "8px 0 0" }}>Taken down</h3>
+      {!removed?.length && <p className="dim small" style={{ margin: 0 }}>None.</p>}
+      {removed?.map((e: any) => (
+        <div key={e.id} className="arow"><div className="row between" style={{ gap: 8 }}><b>{e.title}</b><Act run={restoreEvent.bind(null, e.slug)} label="Restore" done="Restored" confirm="Bring this event back?" /></div>
+          <div className="dim small">by {e.host_name} · {e.removed_reason}</div></div>
+      ))}
+      <h3 style={{ margin: "8px 0 0" }}>Suspended hosts</h3>
+      {!suspended?.length && <p className="dim small" style={{ margin: 0 }}>None.</p>}
+      {suspended?.map((p: any) => <div key={p.id} className="arow"><b>{p.display_name || "Host"}</b><div className="dim small">since {new Date(p.suspended_at).toLocaleDateString("en-GB")} · {p.suspended_reason}</div></div>)}
     </div>
   );
 }

@@ -14,7 +14,8 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
   const description = `${when} · Hosted by ${ev.host}. RSVP on Moona.`;
   return {
     title: ev.title, description,
-    openGraph: { title: ev.title, description, type: "website" },
+    // The host's flyer when there is one; otherwise the generated card (opengraph-image.tsx).
+    openGraph: { title: ev.title, description, type: "website", ...(ev.flyer ? { images: [{ url: ev.flyer }] } : {}) },
     twitter: { card: "summary_large_image", title: ev.title, description },
     robots: ev.visibility === "public" ? undefined : { index: false, follow: false },
   };

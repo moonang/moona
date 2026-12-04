@@ -12,3 +12,10 @@ export async function rsvpAction(input: RsvpInput) {
 export async function claimAction(token: string, itemId: string) {
   return claimBring(String(token).slice(0, 40), String(itemId).slice(0, 60));
 }
+
+/** A guest gives up their place from their pass page (free places only: paid tickets go through support for a refund). */
+export async function cancelPlaceAction(token: string): Promise<{ ok: boolean; error?: string }> {
+  if (!/^[0-9a-f-]{36}$/.test(String(token))) return { ok: false, error: "Pass not found." };
+  const { cancelPlace } = await import("@/lib/data");
+  return cancelPlace(token);
+}

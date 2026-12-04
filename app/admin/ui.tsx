@@ -3,7 +3,7 @@ import { useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { toast } from "@/components/ui";
 import { KINDS } from "@/lib/core";
-import { addCustomCelebration, saveCelebrationDates, setBoost, transferEvent, type CustomInput } from "./actions";
+import { addCustomCelebration, saveCelebrationDates, setBoost, setSuspended, takeDownEvent, transferEvent, type CustomInput } from "./actions";
 
 type R = { ok: boolean; error?: string; note?: string };
 
@@ -35,6 +35,39 @@ export function TransferForm({ events }: { events: { id: string; title: string; 
         if (!window.confirm("Hand this event over? It will move to the partner's account and leave yours.")) return;
         const r = await transferEvent(id, email); if (!r.ok) return toast(r.error || "Failed"); toast(r.note || "Handed over"); setEmail(""); router.refresh();
       })}>{pending ? "Handing over…" : "Hand over"}</button>
+    </div>
+  );
+}
+
+export function ModerationForms() {
+  const [ref, setRef] = useState(""), [why, setWhy] = useState(""), [email, setEmail] = useState(""), [why2, setWhy2] = useState("");
+  const [pending, start] = useTransition();
+  const router = useRouter();
+  return (
+    <div className="stack" style={{ gap: 18 }}>
+      <div className="aform">
+        <b>Take an event down</b>
+        <label className="field"><span>Event link</span><input type="text" value={ref} onChange={(e) => setRef(e.target.value)} placeholder="https://www.moona.ng/e/…" /></label>
+        <label className="field"><span>Reason <small>· the host sees this</small></span><input type="text" maxLength={300} value={why} onChange={(e) => setWhy(e.target.value)} placeholder="e.g. Misleading listing (Terms T9)" /></label>
+        <button type="button" className="btn sm" style={{ justifySelf: "start" }} disabled={pending || !ref.trim()} onClick={() => start(async () => {
+          if (!window.confirm("Take this event down? Its page will stop working and RSVPs will close.")) return;
+          const r = await takeDownEvent(ref, why); toast(r.ok ? r.note || "Done" : r.error || "Failed"); if (r.ok) { setRef(""); setWhy(""); router.refresh(); }
+        })}>Take down</button>
+      </div>
+      <div className="aform">
+        <b>Suspend or unsuspend a host</b>
+        <label className="field"><span>Host&apos;s sign-in email</span><input type="email" value={email} onChange={(e) => setEmail(e.target.value)} /></label>
+        <label className="field"><span>Reason <small>· for suspending; the host sees this</small></span><input type="text" maxLength={300} value={why2} onChange={(e) => setWhy2(e.target.value)} placeholder="e.g. Refunds not paid (Terms T7.6)" /></label>
+        <div className="row" style={{ gap: 8 }}>
+          <button type="button" className="btn sm" disabled={pending || !email.trim()} onClick={() => start(async () => {
+            if (!window.confirm("Suspend this host? They won't be able to create events or sell tickets.")) return;
+            const r = await setSuspended(email, true, why2); toast(r.ok ? r.note || "Done" : r.error || "Failed"); if (r.ok) router.refresh();
+          })}>Suspend</button>
+          <button type="button" className="btn sm" disabled={pending || !email.trim()} onClick={() => start(async () => {
+            const r = await setSuspended(email, false); toast(r.ok ? r.note || "Done" : r.error || "Failed"); if (r.ok) router.refresh();
+          })}>Unsuspend</button>
+        </div>
+      </div>
     </div>
   );
 }

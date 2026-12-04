@@ -1,6 +1,6 @@
 # Moona: developer handover
 
-**Version 1.7** · 1 Dec 2026. File names carry the version (e.g. `Moona-v1.7-app-source.zip`). If you have files with different numbers, use the highest and discard the rest.
+**Version 1.13** · 4 Dec 2026. File names carry the version (e.g. `Moona-v1.13-app-source.zip`). If you have files with different numbers, use the highest and discard the rest.
 
 Prepared 24 November 2026. Owner: Sports DNA Ltd. Product: **moona.ng**, an event registration and guest-list app for Nigeria (Luma-style), launching for Detty December 2026.
 
@@ -22,20 +22,31 @@ Read this first, then `docs/DEVELOPER_NOTES.md` (the full spec, decisions and ch
 
 **New in v1.2 (28 Nov):** the **Create flow** (`/create`, 5 steps, sign-in first, flyer upload, free tickets only for now), **Hosting** (`/host`: your events; `/host/[slug]`: guest list with approve/decline, door check-in, CSV for Pro/Boost), **admin listing approvals** (`/admin`, for `is_admin` profiles), and **celebration themes** (`lib/celebrations.ts`; Detty December shows automatically from 1 December; preview any theme in your own browser with `/theme?id=detty`, back with `/theme?id=auto`). Also a database fix: see notes section 9i.
 
+**New in v1.13 (4 Dec):** **Sign out** and an **Account** page; sign-ins now stay alive (new `proxy.ts`); guests can cancel their own place; **Admin → Moderation** to take events down and suspend hosts; branded error pages, robots.txt, sitemap.xml, security headers and share pictures for event links. **Re-run the v1.13 database setup.** Notes section 9q.
+
+**New in v1.11 and v1.12 (4 Dec):** events drop off What's on automatically **when they start**; RSVPs and ticket sales close when they **end**. **Re-run the v1.12 database setup** (it adds and back-fills `events.ends_at`). Notes section 9p.
+
+**New in v1.10 (2 Dec):** the **Terms of Use** and **Refund Policy** are live at `/terms` and `/refunds`; people tick to agree before paying, before adding a bank account and when signing in; hosts record ticket refunds on their guest list; VAT receipts for Boost and Pro (add `COMPANY_TIN` in Netlify). Re-run the v1.10 database setup. The step-by-step Monnify sandbox test is in the "Moona payments go-live pack" doc. Notes section 9o.
+
+**New in v1.9 (2 Dec): payments.** Event Boost, Moona Pro (`/pro`, with a 30-day trial) and paid tickets through Monnify, with ticket money going straight to each host's bank (`/host/payouts`). **To switch on:** (1) Beverley opens the Monnify account for Sports DNA Ltd; (2) put the **test** keys in Netlify (`MONNIFY_API_KEY`, `MONNIFY_SECRET_KEY`, `MONNIFY_CONTRACT_CODE`, `MONNIFY_BASE_URL=https://sandbox.monnify.com`) and redeploy; (3) set the webhook in Monnify to `https://www.moona.ng/api/monnify/webhook`; (4) re-run the v1.9 database setup; (5) test every flow with Monnify's test cards/transfers and check Admin → Payments; (6) only then swap all four values for the live ones. Don't go live before the Terms and Refund Policy are published (they're still placeholders). Notes section 9n.
+
+**New in v1.8 (2 Dec), a fix:** free hosts could publish events with more than 100 guests without paying (there is no payment step yet). Now a free host can't publish or save a limit over 100: the screen, the server and the database all refuse it. **Re-run the v1.8 database setup**: it adds the database rule and, once, sets existing free events over 100 back to 100. Until Monnify is built, Beverley Boosts paid events by hand in **Admin → Boosts**. Notes section 9m.
+
 **New in v1.7 (1 Dec):** **cities** on the site: Lagos, Abuja, Port Harcourt and Nairobi live (the v1.7 database setup opens the last three once), events per city, city choice in Create, themes follow each city's country, Notify me for other cities. Notes section 9l.
 
 **New in v1.6 (1 Dec):** the **admin dashboard** at `/admin` (overview, listings, featured, partners, celebrations, cities) and an **Admin** button in the header for admins. Re-run the v1.6 database setup: it adds `admin_stats()` and `admin_transfer_event()`. Details in notes section 9k.
 
 **New in v1.3 (28 Nov):** edit and cancel events (`/host/<slug>/edit`, guests emailed), "Get tickets" links to other ticketing sites, RSVP spam protection, the **privacy notice** at `/privacy`, and a daily retention job (needs pg_cron: see below). Contact email is **support@moona.ng**. Details in notes section 9j.
 
-**Still to build (copy the behaviour from the prototype):**
-1. Create flow extras: paid ticket types (with Monnify), writing help, editing questions and the bring list after publishing.
-2. Host dashboard extras: camera QR scan at the door, bring-list view, certificates, guest report, Boost and Pro upgrade, session moves/cancellations for repeating events, branding switch (Pro).
-3. Admin extras: feature listings, add events for partners, celebration date overrides and custom celebrations screens (the tables already work; edit them in Supabase meanwhile), city live switch and waitlist email.
-4. Celebration themes per city (the engine supports every country; the app shows Nigeria's calendar until cities are ported).
-5. Monnify: Pro and Boost checkout, paid tickets with split payments (Moona fee 5% free plan / 3.5% Pro), payment webhook that sets `pro_until`, `boosted`, `pro_price_*`.
-6. Legal pages: `/privacy` is live and complete (RC number and "based in Lagos, Nigeria"; the registered address is deliberately not published). `/terms` and `/refunds`: text from Beverley once their open points are settled.
-7. Scheduled clean-up jobs for data retention (see notes section 13, 22 Nov entries).
+**Still to build** (the full, current list with owners is Beverley's "Moona launch gap list" sheet; re-checked journey by journey on 4 Dec):
+1. **Test on the live site:** sign-in, sign-out and staying signed in (v1.13 adds `proxy.ts`); Monnify sandbox script (go-live pack).
+2. **Monitoring:** error alerts (e.g. Sentry) and an uptime check.
+3. **Guests:** day-before reminder email; waiting list when full; Apple/Outlook calendar file; "My plans" across devices.
+4. **Hosts:** email all guests; delete or duplicate an event; edit questions and the bring list after publishing; door QR scanning; bring-list view, certificates, guest report, custom counter; statements showing Moona's fee and VAT; change email or close account in-app.
+5. **Repeating events, guest side** (switched off in Create until built).
+6. **Pro and Boost extras from the design:** logo switch, own logo and colours, co-hosts, sponsors, re-invite; Boost's "no Sent with Moona" and featured spot.
+7. **Admin:** search all events and hosts; add admins without SQL; an action log; Boost/Pro refunds from inside Moona.
+8. **Quality:** accessibility check, load test, automated tests in the deploy pipeline.
 
 ## 3. Setting up
 

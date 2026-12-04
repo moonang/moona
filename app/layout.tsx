@@ -31,7 +31,7 @@ export default async function RootLayout({ children }: { children: React.ReactNo
       style={cel ? ({ ["--cel-strip" as any]: stripCss(cel.strip) } as React.CSSProperties) : undefined}>
       <head><script dangerouslySetInnerHTML={{ __html: modeScript }} /></head>
       <body>
-        <Header rings={cel?.rings} moons={cel?.moons} title={cel?.hi} isAdmin={viewer.isAdmin} />
+        <Header rings={cel?.rings} moons={cel?.moons} title={cel?.hi} isAdmin={viewer.isAdmin} signedIn={!!viewer.userId} />
         <main className="wrap">{children}</main>
       </body>
     </html>

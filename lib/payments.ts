@@ -58,7 +58,8 @@ export async function startPro(who: Who) {
 /** Guest checkout for a paid ticket. The registration already exists as 'unpaid' (held 45 minutes). */
 export async function startTicket(p: { rsvpId: string; eventId: string; ownerId: string; title: string; slug: string; name: string; email: string; amount: number }) {
   const db = adminClient();
-  const { data: host } = await db.from("profiles").select("payout_subaccount, payout_env, pro_until").eq("id", p.ownerId).maybeSingle();
+  const { data: host } = await db.from("profiles").select("payout_subaccount, payout_env, pro_until, suspended_at").eq("id", p.ownerId).maybeSingle();
+  if (host?.suspended_at) return { error: "Tickets for this event can't be bought right now. Please contact the host." } as const;
   if (!host?.payout_subaccount || host.payout_env !== monnifyEnv()) return { error: "The host hasn't finished setting up payments yet, so tickets can't be bought right now. Please let them know." } as const;
   const feeRate = isPro(host) ? TICKET_FEE_PRO : TICKET_FEE_FREE;
   const fee = Math.round(p.amount * feeRate);

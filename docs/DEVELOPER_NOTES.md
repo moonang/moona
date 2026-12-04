@@ -1,6 +1,6 @@
 # Moona: developer notes
 
-**Version 1.12** · 4 Dec 2026. The version is in every file name we send (e.g. `Moona-v1.12-app-source.zip`) and in `VERSION`. Always work from the highest number.
+**Version 1.13** · 4 Dec 2026. The version is in every file name we send (e.g. `Moona-v1.13-app-source.zip`) and in `VERSION`. Always work from the highest number.
 
 Owner: **Sports DNA Ltd** (Moona is a product of Sports DNA; no separate company). Product owner: Beverley Agbakoba-Onyejianya.
 Live domain: **moona.ng**. Keep this file current: every session that changes how Moona works updates the relevant section and the change log.
@@ -263,9 +263,18 @@ Public events are filed under one of four categories, shown as filter chips on W
 - **Admin:** the approvals queue, Featured tab and the "On What's on now" / "Waiting for approval" counts ignore events that have started; the Boosts tab ignores events that have ended.
 - Hosts still see their past events under Hosting, with their guest lists.
 
+## 9q. Accounts, sign-out, moderation and site basics (v1.13, 4 Dec 2026)
+- **Sign-in sessions now stay alive:** `proxy.ts` (Next 16's name for middleware) refreshes the Supabase session on every page. Without it, hosts and admins were left half signed-in after about an hour.
+- **Sign out:** an **Account** button in the header for anyone signed in, and **Sign out** on Account, Hosting and Admin. It's a plain form posting to a server action (`app/account/actions.ts`).
+- **Account page** (`/account`): email, name (used on receipts and as the default host name), plan, payout account, links; email change and account closure go through support (Terms T10).
+- **Guests can cancel their own free place** from their pass page; paid tickets point to support for a refund.
+- **Moderation** (Admin → Moderation): take an event down (status `removed`: hidden everywhere, link shows not found, host sees "Taken down by Moona" and the reason) or restore it; suspend or unsuspend a host by sign-in email (no new events, no ticket sales; existing events can still be edited or cancelled). Admins can now read and update profiles (RLS); payout fields stay server-only.
+- **Site basics:** branded error pages (`app/error.tsx`, `app/global-error.tsx`), `robots.txt` (keeps passes, hosting, admin and payments out of search), `sitemap.xml` (upcoming approved public events), security headers (HSTS, no framing, nosniff, referrer policy), and a share picture for every event link (`app/e/[slug]/opengraph-image.tsx`; the host's flyer when there is one).
+
 ## 13. Change log
 
 **Versions.** Each new set of files gets the next number: v1.0, v1.1, v1.2… The same number goes on the app code, design file, database setup, these notes and the handover note, so all files with one number belong together. Dated entries below are the detail; this list is the summary.
+- **v1.13** (4 Dec 2026): sign out and an Account page; sessions kept alive (`proxy.ts`); guests cancel their own place; Admin → Moderation (take down events, suspend hosts); error pages, robots, sitemap, security headers, share pictures. See 9q.
 - **v1.12** (4 Dec 2026): events now leave What's on when they start (not when they end); approvals and Featured ignore started events. See 9p.
 - **v1.11** (4 Dec 2026): events come off What's on automatically when they end; RSVPs, ticket sales and Boosts close at the end; admin queues ignore ended events. See 9p.
 - **v1.10** (2 Dec 2026): Terms of Use and Refund Policy published in the app; tick-to-agree before every payment, before adding a bank account and at sign-in; hosts record refunds; refund emails when a paid event is cancelled; VAT receipts; sandbox bank accounts don't carry over to live. See 9o.

@@ -198,3 +198,17 @@ export async function claimBring(token: string, itemId: string): Promise<{ ok: b
   const { error } = await db.from("bring_items").update({ rsvp_id: rsvp!.id }).eq("id", itemId).eq("event_id", pass.event.id).is("rsvp_id", null);
   return error ? { ok: false, error: "Someone just took that one." } : { ok: true };
 }
+
+/** Guest cancels their own place by pass link. The place is freed for someone else; paid tickets are refunded via support. */
+export async function cancelPlace(token: string): Promise<{ ok: boolean; error?: string }> {
+  if (isDemo()) return { ok: false, error: "Needs the live database." };
+  const db = adminClient();
+  const { data: r } = await db.from("rsvps").select("id, status, payment_status, events(slug, ends_at)").eq("manage_token", token).maybeSingle();
+  if (!r) return { ok: false, error: "Pass not found." };
+  if (r.payment_status === "paid") return { ok: false, error: "This is a paid ticket. To cancel and ask for a refund, email support@moona.ng with your ticket code." };
+  if (!["going", "maybe", "pending"].includes(r.status)) return { ok: false, error: "This place is already cancelled." };
+  if ((r as any).events?.ends_at && Date.parse((r as any).events.ends_at) < Date.now()) return { ok: false, error: "This event has ended." };
+  const { error } = await db.from("rsvps").update({ status: "cancelled" }).eq("id", r.id);
+  if (error) return { ok: false, error: "Couldn't cancel. Please try again." };
+  return { ok: true };
+}
