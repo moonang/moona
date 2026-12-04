@@ -1,7 +1,7 @@
 -- =====================================================================
 -- Moona database schema (Supabase / Postgres)
 -- Moona is a product of Sports DNA Ltd.
--- Version 1.7 (1 Dec 2026). Safe to run again over an earlier version.
+-- Version 1.12 (4 Dec 2026). Safe to run again over an earlier version.
 -- Run this once in Supabase: Dashboard > SQL Editor > New query > paste > Run.
 -- =====================================================================
 
@@ -178,7 +178,9 @@ create policy "owner updates rsvps" on public.rsvps for update using (
 create or replace view public.event_counts with (security_invoker = false) as
   select event_id,
          coalesce(sum(1 + plus) filter (where status = 'going'), 0)::int as going,
-         count(*) filter (where status = 'maybe')::int as maybe
+         count(*) filter (where status = 'maybe')::int as maybe,
+         -- v1.9: paid tickets being paid for right now (held 45 minutes; Monnify's checkout lasts 40)
+         coalesce(sum(1 + plus) filter (where status = 'unpaid' and created_at > now() - interval '45 minutes'), 0)::int as held
   from public.rsvps group by event_id;
 grant select on public.event_counts to anon, authenticated;
 
@@ -646,7 +648,7 @@ begin
     'events',           (select count(*) from public.events where status = 'published'),
     'upcoming',         (select count(*) from public.events where status = 'published' and starts_at > now()),
     'public_live',      (select count(*) from public.events where status = 'published' and visibility = 'public' and listing_status = 'approved' and starts_at > now()),
-    'pending',          (select count(*) from public.events where status = 'published' and visibility = 'public' and listing_status = 'pending'),
+    'pending',          (select count(*) from public.events where status = 'published' and visibility = 'public' and listing_status = 'pending' and starts_at > now()),
     'rsvps',            (select count(*) from public.rsvps where status in ('going','maybe','pending')),
     'rsvps_7d',         (select count(*) from public.rsvps where created_at > now() - interval '7 days'),
     'events_7d',        (select count(*) from public.events where created_at > now() - interval '7 days'),
@@ -684,6 +686,38 @@ begin
 end $$;
 create index if not exists events_city_idx on public.events (city, visibility, listing_status, starts_at);
 
+-- ── Guest limit (v1.8, 2 Dec 2026) ───────────────────────────────────────────
+-- Free events take up to 100 guests. Setting a limit above 100 needs Moona Pro, or this event Boosted.
+-- Before v1.8 the app let free hosts publish with a higher limit (replies still stopped at 100).
+-- Checked on create, and whenever the limit is raised; lowering it, or keeping an existing limit, is always allowed.
+-- Admins and Moona's server (payments) may set any limit. Keep the wording in step with OVER_LIMIT_MSG in lib/core.ts.
+create or replace function public.guard_guest_limit() returns trigger language plpgsql security definer set search_path = public as $$
+begin
+  if new.capacity > 100
+     and (tg_op = 'INSERT' or new.capacity > old.capacity)
+     and not public.is_admin() and not public.request_trusted()
+     and not (tg_op = 'UPDATE' and old.boosted)          -- a new event can't arrive already Boosted
+     and not exists (select 1 from public.profiles p where p.id = new.owner_id and p.pro_until > now()) then
+    raise exception 'Free events take up to 100 guests. Over 100 needs an Event Boost or Moona Pro.' using errcode = 'P0001';
+  end if;
+  return new;
+end $$;
+drop trigger if exists events_guard_limit on public.events;
+create trigger events_guard_limit before insert or update on public.events for each row execute function public.guard_guest_limit();
+
+-- One-time tidy-up: free events published before v1.8 with a limit over 100 are set to 100
+-- (or to the number already going, if that is higher), so their pages show the real limit.
+do $$
+begin
+  if not exists (select 1 from public.setup_steps where step = 'v1.8-free-limit-100') then
+    update public.events e
+       set capacity = greatest(100, (select coalesce(sum(1 + r.plus), 0)::int from public.rsvps r where r.event_id = e.id and r.status = 'going'))
+     where e.capacity > 100 and not e.boosted
+       and not exists (select 1 from public.profiles p where p.id = e.owner_id and p.pro_until > now());
+    insert into public.setup_steps (step) values ('v1.8-free-limit-100');
+  end if;
+end $$;
+
 -- Retention: waitlist emails are kept only until the "now open" email has gone (plus 30 days).
 create or replace function public.run_retention() returns jsonb language plpgsql security definer set search_path = public as $$
 declare kids int; ips int; old int; wl int;
@@ -704,3 +738,204 @@ begin
   return jsonb_build_object('children_cleared', kids, 'ip_hashes_cleared', ips, 'registrations_deleted', old, 'waitlist_deleted', wl, 'ran_at', now());
 end $$;
 revoke all on function public.run_retention() from public, anon, authenticated;
+
+-- =====================================================================
+-- v1.9 (2 Dec 2026): payments through Monnify
+--   Event Boost (₦10,000), Moona Pro (annual) and paid tickets.
+--   Ticket money goes to the host's own Monnify sub-account (their bank account);
+--   Moona's fee stays with Sports DNA Ltd. Moona never holds hosts' money.
+--   Only Moona's server (secret key) writes payments; nothing here trusts the browser.
+-- =====================================================================
+
+-- Every payment Moona asks Monnify to collect.
+create table if not exists public.payments (
+  id          uuid primary key default gen_random_uuid(),
+  reference   text not null unique,                    -- our paymentReference, sent to Monnify
+  kind        text not null check (kind in ('boost','pro','ticket')),
+  user_id     uuid references public.profiles(id) on delete set null,   -- the host paying (Boost / Pro)
+  event_id    uuid references public.events(id) on delete set null,
+  rsvp_id     uuid references public.rsvps(id) on delete set null,      -- the guest's registration (tickets)
+  email       text,                                    -- who paid, for the receipt
+  amount      int not null check (amount >= 20),       -- naira asked for (Monnify's minimum is ₦20)
+  currency    text not null default 'NGN' check (currency = 'NGN'),
+  moona_fee   int not null default 0,                  -- tickets: Moona's share; Boost / Pro: the whole amount
+  status      text not null default 'pending' check (status in ('pending','paid','failed','expired','cancelled','refunded')),
+  monnify_ref text,                                    -- Monnify's transactionReference
+  amount_paid numeric,
+  method      text,                                    -- CARD, ACCOUNT_TRANSFER, USSD…
+  created_at  timestamptz not null default now(),
+  paid_at     timestamptz
+);
+create index if not exists payments_user_idx  on public.payments (user_id, created_at desc);
+create index if not exists payments_event_idx on public.payments (event_id, status);
+alter table public.payments enable row level security;
+drop policy if exists "payer reads own payments" on public.payments;
+create policy "payer reads own payments" on public.payments for select using (user_id = auth.uid());
+drop policy if exists "host reads ticket payments" on public.payments;
+create policy "host reads ticket payments" on public.payments for select using (
+  kind = 'ticket' and exists (select 1 from public.events e where e.id = event_id and e.owner_id = auth.uid()));
+drop policy if exists "admin reads payments" on public.payments;
+create policy "admin reads payments" on public.payments for select using (public.is_admin());
+-- No insert/update/delete policies: only Moona's server (secret key) writes payments.
+
+-- Where a host's ticket money goes: their Monnify sub-account. The full account number is kept by Monnify, not here.
+alter table public.profiles add column if not exists payout_subaccount   text;   -- Monnify subAccountCode
+alter table public.profiles add column if not exists payout_bank         text;
+alter table public.profiles add column if not exists payout_account_name text;
+alter table public.profiles add column if not exists payout_last4        text;
+alter table public.profiles add column if not exists payout_set_at       timestamptz;
+-- Moona Pro free trial: once per account.
+alter table public.profiles add column if not exists pro_trial_used_at   timestamptz;
+
+create or replace function public.guard_profile_plan() returns trigger language plpgsql as $$
+begin
+  if not public.is_admin() and not public.request_trusted() then
+    new.pro_until := old.pro_until; new.is_admin := old.is_admin;
+    new.pro_price_ngn := old.pro_price_ngn; new.pro_price_locked_until := old.pro_price_locked_until;
+    new.pro_trial_used_at := old.pro_trial_used_at;
+  end if;
+  -- Bank details only ever come from Moona's server after Monnify has checked the account (not even admins type them in).
+  if not public.request_trusted() then
+    new.payout_subaccount := old.payout_subaccount; new.payout_bank := old.payout_bank;
+    new.payout_account_name := old.payout_account_name; new.payout_last4 := old.payout_last4; new.payout_set_at := old.payout_set_at;
+  end if;
+  return new;
+end $$;
+
+-- A paid ticket is held for 45 minutes while the guest pays (Monnify's checkout link lasts 40).
+-- 'unpaid' registrations don't count as going and get no pass; paying turns them into 'going'.
+alter table public.rsvps drop constraint if exists rsvps_status_check;
+alter table public.rsvps add constraint rsvps_status_check check (status in ('going','maybe','pending','declined','cancelled','unpaid'));
+-- (event_counts gained a 'held' column: see its definition near the top.)
+
+-- Paid tickets: whole naira, ₦100 or more, and the host must have added their bank account first.
+alter table public.ticket_tiers drop constraint if exists ticket_tiers_paid_min;
+alter table public.ticket_tiers add constraint ticket_tiers_paid_min check (price = 0 or price >= 100);
+create or replace function public.guard_paid_tier() returns trigger language plpgsql security definer set search_path = public as $$
+begin
+  if new.price > 0 and not public.request_trusted() and not public.is_admin() then
+    if not exists (select 1 from public.events e join public.profiles p on p.id = e.owner_id
+                   where e.id = new.event_id and p.payout_subaccount is not null) then   -- (test-mode accounts are re-checked by the app)
+      raise exception 'Add your bank account (Hosting → Get paid) before selling tickets.' using errcode = 'P0001';
+    end if;
+    if exists (select 1 from public.events e where e.id = new.event_id and e.currency <> 'NGN') then
+      raise exception 'Paid tickets are in naira for now.' using errcode = 'P0001';
+    end if;
+  end if;
+  return new;
+end $$;
+drop trigger if exists ticket_tiers_guard_paid on public.ticket_tiers;
+create trigger ticket_tiers_guard_paid before insert or update on public.ticket_tiers for each row execute function public.guard_paid_tier();
+
+-- Retention (adds v1.9): holds for unpaid tickets go after a day; payment records are kept 6 years (tax and refunds), then deleted.
+create or replace function public.run_retention() returns jsonb language plpgsql security definer set search_path = public as $$
+declare kids int; ips int; old int; wl int; holds int; pays int;
+begin
+  with done as (
+    select r.id, array_agg(q.label) as labels
+    from public.rsvps r join public.events e on e.id = r.event_id join public.event_questions q on q.event_id = e.id and q.is_child
+    where public.event_ends_at(e) < now() - interval '30 days' and r.answers ?| array(select q2.label from public.event_questions q2 where q2.event_id = e.id and q2.is_child)
+    group by r.id)
+  update public.rsvps r set answers = r.answers - done.labels from done where r.id = done.id;
+  get diagnostics kids = row_count;
+  update public.rsvps set ip_hash = null where ip_hash is not null and created_at < now() - interval '30 days';
+  get diagnostics ips = row_count;
+  delete from public.rsvps r using public.events e where e.id = r.event_id and public.event_ends_at(e) < now() - interval '6 years';
+  get diagnostics old = row_count;
+  delete from public.city_waitlist where notified_at is not null and notified_at < now() - interval '30 days';
+  get diagnostics wl = row_count;
+  delete from public.rsvps where status = 'unpaid' and created_at < now() - interval '1 day';
+  get diagnostics holds = row_count;
+  update public.payments set status = 'expired' where status = 'pending' and created_at < now() - interval '1 day';
+  delete from public.payments where created_at < now() - interval '6 years';
+  get diagnostics pays = row_count;
+  return jsonb_build_object('children_cleared', kids, 'ip_hashes_cleared', ips, 'registrations_deleted', old, 'waitlist_deleted', wl,
+                            'unpaid_holds_deleted', holds, 'payments_deleted', pays, 'ran_at', now());
+end $$;
+revoke all on function public.run_retention() from public, anon, authenticated;
+
+-- Admin overview: money in.
+create or replace function public.admin_payment_stats() returns jsonb language plpgsql stable security definer set search_path = public as $$
+begin
+  if not public.is_admin() then raise exception 'admins only'; end if;
+  return jsonb_build_object(
+    'boost_ngn',  (select coalesce(sum(amount), 0) from payments where kind = 'boost'  and status = 'paid'),
+    'pro_ngn',    (select coalesce(sum(amount), 0) from payments where kind = 'pro'    and status = 'paid'),
+    'ticket_ngn', (select coalesce(sum(amount), 0) from payments where kind = 'ticket' and status = 'paid'),
+    'fees_ngn',   (select coalesce(sum(moona_fee), 0) from payments where status = 'paid'),
+    'paid_30d',   (select count(*) from payments where status = 'paid' and paid_at > now() - interval '30 days'));
+end $$;
+
+-- Host's own refund policy for paid tickets, shown to guests before they pay (blank = Moona's standard Refund Policy).
+alter table public.events add column if not exists refund_note text check (refund_note is null or char_length(refund_note) <= 1000);
+
+-- =====================================================================
+-- v1.10 (2 Dec 2026): Terms and Refund Policy live; agreeing before paying; host-paid refunds; VAT receipts.
+-- =====================================================================
+-- Which version of the Terms / Refund Policy the payer ticked before paying (lib/legal.ts TERMS_VERSION).
+alter table public.payments add column if not exists terms_version text;
+-- A host records refunds they have paid a guest (all or part: a reasonable cancellation charge may be kept).
+alter table public.rsvps add column if not exists refunded_amount int check (refunded_amount is null or refunded_amount >= 0);
+alter table public.rsvps add column if not exists refunded_at timestamptz;
+-- The seller terms a host accepted when adding their bank account.
+alter table public.profiles add column if not exists payout_terms_version text;
+-- 'sandbox' or 'live': a sub-account made on Monnify's test system doesn't exist on the live one.
+alter table public.profiles add column if not exists payout_env text check (payout_env is null or payout_env in ('sandbox','live'));
+
+create or replace function public.guard_profile_plan() returns trigger language plpgsql as $$
+begin
+  if not public.is_admin() and not public.request_trusted() then
+    new.pro_until := old.pro_until; new.is_admin := old.is_admin;
+    new.pro_price_ngn := old.pro_price_ngn; new.pro_price_locked_until := old.pro_price_locked_until;
+    new.pro_trial_used_at := old.pro_trial_used_at;
+  end if;
+  -- Bank details and the seller terms only ever come from Moona's server after Monnify has checked the account.
+  if not public.request_trusted() then
+    new.payout_subaccount := old.payout_subaccount; new.payout_bank := old.payout_bank;
+    new.payout_account_name := old.payout_account_name; new.payout_last4 := old.payout_last4; new.payout_set_at := old.payout_set_at;
+    new.payout_terms_version := old.payout_terms_version; new.payout_env := old.payout_env;
+  end if;
+  return new;
+end $$;
+
+-- Hosts may not mark tickets paid or refunded themselves through the API: payment fields change only via Moona's server.
+create or replace function public.guard_rsvp_payment() returns trigger language plpgsql as $$
+begin
+  if not public.request_trusted() then
+    new.payment_status := old.payment_status; new.amount_paid := old.amount_paid; new.payment_ref := old.payment_ref;
+    new.refunded_amount := old.refunded_amount; new.refunded_at := old.refunded_at;
+    if old.status = 'unpaid' then new.status := old.status; end if;   -- an unpaid hold can't be turned into a place by hand
+  end if;
+  return new;
+end $$;
+drop trigger if exists rsvps_guard_payment on public.rsvps;
+create trigger rsvps_guard_payment before update on public.rsvps for each row execute function public.guard_rsvp_payment();
+
+-- =====================================================================
+-- v1.11 (4 Dec 2026): end times. (v1.12: What's on now drops an event when it starts; RSVPs close when it ends.)
+-- =====================================================================
+-- When an event ends (start + duration), kept up to date by a trigger. RSVPs, ticket sales and Boosts close then.
+alter table public.events add column if not exists ends_at timestamptz;
+create or replace function public.set_event_ends_at() returns trigger language plpgsql as $$
+begin
+  new.ends_at := new.starts_at + make_interval(mins => new.duration_min);
+  return new;
+end $$;
+drop trigger if exists events_set_ends_at on public.events;
+create trigger events_set_ends_at before insert or update of starts_at, duration_min on public.events
+  for each row execute function public.set_event_ends_at();
+update public.events set ends_at = starts_at + make_interval(mins => duration_min)
+ where ends_at is distinct from starts_at + make_interval(mins => duration_min);
+create index if not exists events_live_listing_idx on public.events (city, ends_at)
+  where visibility = 'public' and status = 'published' and listing_status = 'approved';
+
+-- No new RSVPs or ticket holds once an event has ended (Moona's server checks too; this covers anything else).
+create or replace function public.guard_rsvp_after_end() returns trigger language plpgsql security definer set search_path = public as $$
+begin
+  if exists (select 1 from public.events e where e.id = new.event_id and e.ends_at < now()) then
+    raise exception 'This event has ended, so RSVPs are closed.' using errcode = 'P0001';
+  end if;
+  return new;
+end $$;
+drop trigger if exists rsvps_guard_after_end on public.rsvps;
+create trigger rsvps_guard_after_end before insert on public.rsvps for each row execute function public.guard_rsvp_after_end();

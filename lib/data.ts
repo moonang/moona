@@ -7,7 +7,7 @@ import type { EventVM, Pass } from "./types";
 import { FREE_GUEST_CAP, categoryOf, type Category } from "./core";
 
 // ---------- mapping from database rows ----------
-function toVM(e: any, counts?: { going: number; maybe: number }): EventVM {
+function toVM(e: any, counts?: { going: number; maybe: number; held?: number }): EventVM {
   const pro = e.profiles?.pro_until && new Date(e.profiles.pro_until).getTime() > Date.now();
   const guestCap = e.boosted || pro ? 100000 : FREE_GUEST_CAP;
   return {
@@ -19,25 +19,26 @@ function toVM(e: any, counts?: { going: number; maybe: number }): EventVM {
     questions: (e.event_questions || []).sort((a: any, b: any) => a.position - b.position).map((q: any) => ({ id: q.id, label: q.label, is_child: q.is_child })),
     bring: (e.bring_items || []).sort((a: any, b: any) => a.position - b.position)
       .map((b: any) => ({ id: b.id, item: b.item, takenBy: b.rsvps?.name ? String(b.rsvps.name).split(" ")[0] : null })),
-    going: counts?.going ?? 0, maybe: counts?.maybe ?? 0, guestCap, flyer: e.flyer_url || null, brandingOff: !!(pro && e.hide_branding),
-    ticketUrl: e.ticket_url || null, cancelled: e.status === "cancelled",
+    going: counts?.going ?? 0, maybe: counts?.maybe ?? 0, held: counts?.held ?? 0, guestCap, flyer: e.flyer_url || null, brandingOff: !!(pro && e.hide_branding),
+    ticketUrl: e.ticket_url || null, refundNote: e.refund_note || null, cancelled: e.status === "cancelled", ended: Date.parse(e.starts_at) + (e.duration_min || 0) * 60e3 < Date.now(),
   };
 }
 const EVENT_SELECT = "*, profiles!events_owner_id_fkey(pro_until), ticket_tiers(*), event_questions(*), bring_items(*, rsvps(name))";
 
 async function countsFor(ids: string[]) {
-  if (!ids.length) return {} as Record<string, { going: number; maybe: number }>;
+  if (!ids.length) return {} as Record<string, { going: number; maybe: number; held: number }>;
   const { data } = await adminClient().from("event_counts").select("*").in("event_id", ids);
-  return Object.fromEntries((data || []).map((c: any) => [c.event_id, { going: c.going, maybe: c.maybe }]));
+  return Object.fromEntries((data || []).map((c: any) => [c.event_id, { going: c.going, maybe: c.maybe, held: c.held ?? 0 }]));
 }
 
 // ---------- reads ----------
 /** Public, approved events for What's on, optionally for one category. */
 export async function getPublicEvents(category?: Category, city = "lagos"): Promise<EventVM[]> {
-  if (isDemo()) return DEMO_EVENTS.filter((e) => e.visibility === "public" && city === "lagos" && (!category || e.category === category)).sort((a, b) => a.start.localeCompare(b.start));
+  if (isDemo()) return DEMO_EVENTS.filter((e) => e.visibility === "public" && city === "lagos" && Date.parse(e.start) > Date.now() && (!category || e.category === category)).sort((a, b) => a.start.localeCompare(b.start));
   let q = adminClient().from("events").select(EVENT_SELECT)
     .eq("visibility", "public").eq("status", "published").eq("listing_status", "approved")
-    .gte("starts_at", new Date(Date.now() - 6 * 3600e3).toISOString());
+    // Listings come off What's on automatically the moment the event starts (decided 4 Dec 2026), checked on every load.
+    .gt("starts_at", new Date().toISOString());
   if (category) q = q.eq("category", category);
   q = q.eq("city", city);
   const { data, error } = await q.order("featured", { ascending: false }).order("starts_at").limit(60);
@@ -60,12 +61,14 @@ export async function getEventBySlug(slug: string): Promise<EventVM | null> {
 export type RsvpInput = {
   slug: string; rsvp: "going" | "maybe"; name: string; phone?: string; email: string; tierId?: string; plus?: number;
   answers?: Record<string, string>; guardianConsent?: boolean;
+  /** Paid tickets: the guest ticked that they agree to the Terms and the refund terms shown. */
+  agreedTerms?: boolean;
   /** Hidden field people never see; bots fill it in. */
   website?: string;
   /** Set by the server action from the request, never by the browser. */
   ip?: string;
 };
-export type RsvpResult = { ok: true; token: string; demoPass?: Pass } | { ok: false; error: string };
+export type RsvpResult = { ok: true; token: string; demoPass?: Pass; payUrl?: string } | { ok: false; error: string };
 
 /** Generous on purpose: offices and Nigerian mobile networks put many real people behind one IP address. */
 const LIMITS = { perIpPerEvent10Min: 25, perIpPerHour: 80, perEmailPerHour: 10 };
@@ -84,6 +87,7 @@ export async function createRsvp(input: RsvpInput): Promise<RsvpResult> {
   const ev = await getEventBySlug(clean(input.slug, 60));
   if (!ev) return { ok: false, error: "This event no longer exists." };
   if (ev.cancelled) return { ok: false, error: "This event has been cancelled, so RSVPs are closed." };
+  if (ev.ended) return { ok: false, error: "This event has ended, so RSVPs are closed." };
   const name = clean(input.name, 120), phone = clean(input.phone, 30), email = clean(input.email, 254).toLowerCase();
   if (name.length < 2) return { ok: false, error: "Add your name so the host knows who's coming." };
   if (!EMAIL_RE.test(email)) return { ok: false, error: "Add a valid email address so we can send your confirmation." };
@@ -95,15 +99,28 @@ export async function createRsvp(input: RsvpInput): Promise<RsvpResult> {
   if (!maybe) for (const q of ev.questions) answers[q.label] = clean(input.answers?.[q.id], 300);
   const needsConsent = !maybe && ev.questions.some((q) => q.is_child);
   if (needsConsent && !input.guardianConsent) return { ok: false, error: "Please confirm you're the child's parent or guardian and agree to share their details." };
-  if (!maybe && ev.going + 1 + plus > ev.capacity) return { ok: false, error: "Sorry, this event is now full." };
-  if (!maybe && ev.going + 1 + plus > ev.guestCap) return { ok: false, error: "This event has reached its guest limit. Let the host know: they can lift it with Moona Pro or an Event Boost." };
+  const paid = !maybe && !!tier && tier.price > 0;
+  if (paid && input.agreedTerms !== true) return { ok: false, error: "Please tick to agree to the Terms and the refund policy before paying." };
+  if (paid && ev.approval) return { ok: false, error: "This event takes requests, so tickets can't be bought here. Contact the host." };
+  if (paid && ev.cur !== "NGN") return { ok: false, error: "Paying for tickets in this currency isn't available yet. Contact the host." };
+  // Spots being paid for right now (held 45 minutes) count as taken, so a paid guest is never turned away after paying.
+  const taken = ev.going + (ev.held || 0);
+  if (!maybe && taken + 1 + plus > ev.capacity) return { ok: false, error: "Sorry, this event is now full." };
+  if (!maybe && taken + 1 + plus > ev.guestCap) return { ok: false, error: "This event has reached its guest limit. Let the host know: they can lift it with Moona Pro or an Event Boost." };
 
   // Spam limits (live database only). One reply per email per event: a repeat gets their pass re-sent instead.
   const ipHash = input.ip ? ipKey(input.ip) : null;
   if (!isDemo()) {
     const db = adminClient(), hourAgo = new Date(Date.now() - 3600e3).toISOString(), tenMinAgo = new Date(Date.now() - 600e3).toISOString();
-    const { data: dup } = await db.from("rsvps").select("name, status, code, manage_token, plus").eq("event_id", ev.id).eq("email", email).neq("status", "cancelled").limit(1).maybeSingle();
-    if (dup) {
+    const { data: dup } = await db.from("rsvps").select("id, name, status, code, manage_token, plus").eq("event_id", ev.id).eq("email", email).neq("status", "cancelled").limit(1).maybeSingle();
+    if (dup?.status === "unpaid") {
+      // They started paying before and didn't finish: carry on with the same registration and a fresh payment link.
+      if (!paid) { await db.from("rsvps").update({ status: "cancelled", payment_status: "none" }).eq("id", dup.id); }
+      else {
+        await db.from("rsvps").update({ tier_id: tier!.id, plus, answers, name, phone: phone || null, created_at: new Date().toISOString() }).eq("id", dup.id);
+        return payFor(ev, dup.id, dup.manage_token, name, email, tier!.price * (1 + plus));
+      }
+    } else if (dup) {
       const m = rsvpEmail(ev, { name: dup.name, status: dup.status, code: dup.code, token: dup.manage_token, plus: dup.plus });
       await sendEmail(email, m.subject, m.html, m.text);
       return { ok: false, error: "You've already replied with this email, so we've emailed your pass again. Check your inbox (and spam)." };
@@ -118,19 +135,22 @@ export async function createRsvp(input: RsvpInput): Promise<RsvpResult> {
       return { ok: false, error: "Lots of replies are coming from your connection right now. Please wait a few minutes and try again." };
   }
 
-  const status = maybe ? "maybe" : ev.approval ? "pending" : "going";
-  const paid = !maybe && tier && tier.price > 0;
+  const status = maybe ? "maybe" : paid ? "unpaid" : ev.approval ? "pending" : "going";
   const code = newCode();
 
   if (isDemo()) {
     const token = crypto.randomUUID();
-    return { ok: true, token, demoPass: { token, code, name, plus, status, tierName: tier?.name || "Guest", price: tier?.price || 0, paymentStatus: paid ? "pending" : "none", event: ev } };
+    return { ok: true, token, demoPass: { token, code, name, plus, status: status === "unpaid" ? "going" : status, tierName: tier?.name || "Guest", price: tier?.price || 0, paymentStatus: paid ? "pending" : "none", event: ev } };
   }
   const { data, error } = await adminClient().from("rsvps").insert({
     event_id: ev.id, tier_id: tier?.id ?? null, name, phone: phone || null, email, plus, status, answers,
     guardian_consent_at: needsConsent ? new Date().toISOString() : null, code, payment_status: paid ? "pending" : "none", ip_hash: ipHash,
   }).select("manage_token").single();
   if (error) return { ok: false, error: "Something went wrong saving your RSVP. Please try again." };
+  if (paid) {
+    const { data: row } = await adminClient().from("rsvps").select("id").eq("manage_token", data.manage_token).single();
+    return payFor(ev, row!.id, data.manage_token, name, email, tier!.price * (1 + plus));
+  }
   // Confirmation email. Paid tickets get theirs from the payment webhook instead, once payment clears.
   if (!paid) {
     const m = rsvpEmail(ev, { name, status, code, token: data.manage_token, plus });
@@ -138,6 +158,24 @@ export async function createRsvp(input: RsvpInput): Promise<RsvpResult> {
       await adminClient().from("rsvps").update({ confirmation_sent_at: new Date().toISOString() }).eq("manage_token", data.manage_token);
   }
   return { ok: true, token: data.manage_token };
+}
+
+/** Sends a guest with a paid ticket to Monnify. If that can't start, the held spot is released. */
+async function payFor(ev: EventVM, rsvpId: string, token: string, name: string, email: string, amount: number): Promise<RsvpResult> {
+  const { paymentsReady } = await import("./monnify");
+  const { startTicket } = await import("./payments");
+  const release = () => adminClient().from("rsvps").update({ status: "cancelled", payment_status: "none" }).eq("id", rsvpId);
+  if (!paymentsReady()) { await release(); return { ok: false, error: "Ticket payments are switching on soon. Please try again later." }; }
+  const { data: e } = await adminClient().from("events").select("owner_id").eq("id", ev.id).single();
+  try {
+    const r = await startTicket({ rsvpId, eventId: ev.id, ownerId: e!.owner_id, title: ev.title, slug: ev.slug, name, email, amount });
+    if ("error" in r) { await release(); return { ok: false, error: r.error! }; }
+    return { ok: true, token, payUrl: r.url };
+  } catch (err) {
+    console.error("startTicket", (err as Error).message);
+    await release();
+    return { ok: false, error: "We couldn't reach the payment service. Please try again in a minute." };
+  }
 }
 
 export async function getPass(token: string): Promise<Pass | null> {

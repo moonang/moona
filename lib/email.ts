@@ -4,6 +4,7 @@ import "server-only";
 // If the key isn't set (demo / local), emails are skipped and the RSVP still succeeds.
 import type { EventVM } from "@/lib/types";
 import { fmt, timeLabel, tzShort, KINDS } from "@/lib/core";
+import { COMPANY, SUPPORT, vatIn } from "@/lib/legal";
 
 const SITE = process.env.NEXT_PUBLIC_SITE_URL || "https://moona.ng";
 const esc = (s: unknown) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" } as any)[c]);
@@ -94,4 +95,39 @@ export function rsvpEmail(ev: EventVM, g: { name: string; status: string; code: 
 <tr><td style="padding:18px 24px 24px;font-size:12.5px;color:#7A6A99;line-height:1.5">Keep this email private: the button above is your personal pass link.<br>Moona is a product of Sports DNA Ltd · <a href="${SITE}" style="color:#7A6A99">moona.ng</a> · <a href="${SITE}/privacy" style="color:#7A6A99">Privacy</a></td></tr>
 </table></td></tr></table></body></html>`;
   return { subject, html, text };
+}
+
+/** Receipt for Sports DNA's own supplies (Event Boost, Moona Pro), showing the 7.5% VAT included in the price.
+ *  The company's Tax ID shows when COMPANY_TIN is set in Netlify. */
+export function receiptEmail(r: { what: string; amount: number; reference: string; paidAt: Date }) {
+  const vat = vatIn(r.amount), net = Math.round((r.amount - vat) * 100) / 100;
+  const n = (x: number) => "₦" + x.toLocaleString("en-GB", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  const date = r.paidAt.toLocaleDateString("en-GB", { day: "numeric", month: "long", year: "numeric", timeZone: "Africa/Lagos" });
+  const tin = process.env.COMPANY_TIN ? `Tax ID (TIN): ${process.env.COMPANY_TIN}` : "";
+  const subject = `Receipt: ${r.what}`;
+  const lines = [`Receipt from ${COMPANY.name} (RC ${COMPANY.rc}), ${COMPANY.place}${tin ? `. ${tin}` : ""}`, "", `${r.what}`, `Date: ${date}`, `Reference: ${r.reference}`, "",
+    `Price before VAT: ${n(net)}`, `VAT at 7.5%: ${n(vat)}`, `Total paid: ${n(r.amount)}`, "", `Refunds: ${SITE}/refunds · Questions: ${SUPPORT}`, "", "🌙 Moona · a product of Sports DNA Ltd · moona.ng"];
+  const row = (a: string, b: string, bold = false) => `<tr><td style="padding:6px 0;font-size:15px;color:#4A3B66">${esc(a)}</td><td align="right" style="padding:6px 0;font-size:15px;${bold ? "font-weight:800;color:#1B0838" : ""}">${esc(b)}</td></tr>`;
+  const html = `<!doctype html><html><body style="margin:0;background:#F6F2FF;font-family:-apple-system,Segoe UI,Roboto,Arial,sans-serif;color:#1B0838">
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0"><tr><td align="center" style="padding:24px 12px">
+<table role="presentation" width="100%" style="max-width:560px;background:#fff;border-radius:20px;overflow:hidden" cellpadding="0" cellspacing="0">
+<tr><td style="background:#12042A;padding:20px 24px"><img src="${SITE}/moona-logo-share.png" width="140" height="24" alt="moona" style="display:block;border:0"></td></tr>
+<tr><td style="padding:26px 24px 8px"><div style="font-size:13px;font-weight:700;color:#FF1F8E;text-transform:uppercase;letter-spacing:.06em">Receipt</div>
+<h1 style="margin:6px 0 4px;font-size:24px;line-height:1.25">${esc(r.what)}</h1><p style="margin:0 0 14px;font-size:14px;color:#7A6A99">${esc(date)} · Ref ${esc(r.reference)}</p>
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0">${row("Price before VAT", n(net))}${row("VAT at 7.5%", n(vat))}${row("Total paid", n(r.amount), true)}</table></td></tr>
+<tr><td style="padding:18px 24px 24px;font-size:12.5px;color:#7A6A99;line-height:1.5">${esc(COMPANY.name)} (RC ${esc(COMPANY.rc)}), ${esc(COMPANY.place)}${tin ? `<br>${esc(tin)}` : ""}<br><a href="${SITE}/refunds" style="color:#7A6A99">Refund Policy</a> · ${esc(SUPPORT)}</td></tr>
+</table></td></tr></table></body></html>`;
+  return { subject, html, text: lines.join("\n") };
+}
+
+/** Short plain notice (refund due, refund marked paid, host reminders). */
+export function plainEmail(subject: string, paras: string[]) {
+  const html = `<!doctype html><html><body style="margin:0;background:#F6F2FF;font-family:-apple-system,Segoe UI,Roboto,Arial,sans-serif;color:#1B0838">
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0"><tr><td align="center" style="padding:24px 12px">
+<table role="presentation" width="100%" style="max-width:560px;background:#fff;border-radius:20px;overflow:hidden" cellpadding="0" cellspacing="0">
+<tr><td style="background:#12042A;padding:20px 24px"><img src="${SITE}/moona-logo-share.png" width="140" height="24" alt="moona" style="display:block;border:0"></td></tr>
+<tr><td style="padding:26px 24px 8px"><h1 style="margin:0 0 12px;font-size:22px;line-height:1.25">${esc(subject)}</h1>${paras.map((p) => `<p style="margin:0 0 14px;font-size:15px;line-height:1.55">${esc(p)}</p>`).join("")}</td></tr>
+<tr><td style="padding:8px 24px 24px;font-size:12.5px;color:#7A6A99;line-height:1.5"><a href="${SITE}/refunds" style="color:#7A6A99">Refund Policy</a> · ${esc(SUPPORT)}<br>Moona is a product of ${esc(COMPANY.name)}.</td></tr>
+</table></td></tr></table></body></html>`;
+  return { subject, html, text: [subject, "", ...paras, "", `Refund Policy: ${SITE}/refunds · ${SUPPORT}`].join("\n\n") };
 }

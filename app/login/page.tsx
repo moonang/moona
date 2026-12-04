@@ -11,11 +11,13 @@ export default function Login() {
   const [step, setStep] = useState<"email" | "code">("email");
   const [msg, setMsg] = useState("");
   const [busy, setBusy] = useState(false);
+  const [agreed, setAgreed] = useState(false);
 
   async function sendCode(e: React.FormEvent) {
     e.preventDefault(); setMsg("");
     if (browserDemo) { setMsg("Sign-in switches on once Moona's database is connected."); return; }
     if (!/^\S+@\S+\.\S+$/.test(email)) { setMsg("Enter a valid email address."); return; }
+    if (!agreed) { setMsg("Please tick to agree to the Terms and Privacy policy."); return; }
     setBusy(true);
     const { error } = await browserClient().auth.signInWithOtp({ email, options: { shouldCreateUser: true } });
     setBusy(false);
@@ -38,6 +40,7 @@ export default function Login() {
       {step === "email" ? (
         <form className="stack" onSubmit={sendCode}>
           <label className="field"><span>Email</span><input type="email" autoComplete="email" value={email} onChange={(e) => setEmail(e.target.value)} /></label>
+          <label className="agree"><input type="checkbox" checked={agreed} onChange={(e) => setAgreed(e.target.checked)} /><span>I agree to Moona&apos;s <a href="/terms" target="_blank" rel="noopener">Terms</a> and have read the <a href="/privacy" target="_blank" rel="noopener">Privacy policy</a>.</span></label>
           <button className="btn gold block" disabled={busy}>{busy ? "Sending…" : "Send me a code"}</button>
         </form>
       ) : (

@@ -28,6 +28,7 @@ export default async function Host() {
         <h1 style={{ fontSize: "clamp(32px,7vw,48px)", margin: 0 }}>Your <em>guest lists</em></h1>
         <Link className="btn gold sm" href="/create">＋ New event</Link>
       </div>
+      <div className="row" style={{ gap: 8, marginTop: 10 }}><Link className="btn sm" href="/host/payouts">💳 Get paid (ticket money)</Link><Link className="btn sm" href="/pro">✦ Moona Pro</Link></div>
       {prof?.is_admin && <p className="dim small"><Link href="/admin">Admin: listings waiting for approval →</Link></p>}
       {!events?.length ? (
         <div className="empty" style={{ marginTop: 18 }}><h3>No events yet</h3><p style={{ margin: 0 }}>Create your first one and your guest list will appear here.</p></div>

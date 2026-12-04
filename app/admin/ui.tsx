@@ -3,7 +3,7 @@ import { useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { toast } from "@/components/ui";
 import { KINDS } from "@/lib/core";
-import { addCustomCelebration, saveCelebrationDates, transferEvent, type CustomInput } from "./actions";
+import { addCustomCelebration, saveCelebrationDates, setBoost, transferEvent, type CustomInput } from "./actions";
 
 type R = { ok: boolean; error?: string; note?: string };
 
@@ -35,6 +35,22 @@ export function TransferForm({ events }: { events: { id: string; title: string; 
         if (!window.confirm("Hand this event over? It will move to the partner's account and leave yours.")) return;
         const r = await transferEvent(id, email); if (!r.ok) return toast(r.error || "Failed"); toast(r.note || "Handed over"); setEmail(""); router.refresh();
       })}>{pending ? "Handing over…" : "Hand over"}</button>
+    </div>
+  );
+}
+
+export function BoostForm() {
+  const [ref, setRef] = useState("");
+  const [pending, start] = useTransition();
+  const router = useRouter();
+  return (
+    <div className="aform">
+      <label className="field"><span>Event link <small>· the host can copy it from their event page</small></span>
+        <input type="text" value={ref} onChange={(e) => setRef(e.target.value)} placeholder="https://www.moona.ng/e/…" /></label>
+      <button type="button" className="btn gold sm" style={{ justifySelf: "start" }} disabled={pending || !ref.trim()} onClick={() => start(async () => {
+        if (!window.confirm("Boost this event? Only do this once the host has paid.")) return;
+        const r = await setBoost(ref, true); if (!r.ok) return toast(r.error || "Failed"); toast(r.note || "Boosted"); setRef(""); router.refresh();
+      })}>{pending ? "Boosting…" : "⚡ Boost event"}</button>
     </div>
   );
 }

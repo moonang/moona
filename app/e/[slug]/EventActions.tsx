@@ -58,6 +58,8 @@ export default function EventActions({ ev, gcal }: { ev: EventVM; gcal: string; 
       <div className="actionbar">
         {ev.cancelled ? (
           <div className="note"><b>This event has been cancelled</b></div>
+        ) : ev.ended && !mine ? (
+          <div className="note"><b>This event has ended</b></div>
         ) : mine ? (
           <>
             <div className="note"><b>{({ going: "You're going", pending: "Waiting for the host", maybe: "You said maybe" } as any)[mine.status] || "You've replied"}</b></div>
@@ -99,6 +101,8 @@ function RsvpSheet({ ev, rsvp, onClose, onDone }: { ev: EventVM; rsvp: "going" |
   const [plus, setPlus] = useState(0);
   const [err, setErr] = useState("");
   const [busy, setBusy] = useState(false);
+  const tierPrice = ev.tiers.find((t) => t.id === tierId)?.price || 0;
+  const payable = maybe ? 0 : tierPrice * (1 + plus);
 
   async function submit(e: React.FormEvent<HTMLFormElement>) {
     e.preventDefault(); setErr(""); setBusy(true);
@@ -106,9 +110,10 @@ function RsvpSheet({ ev, rsvp, onClose, onDone }: { ev: EventVM; rsvp: "going" |
     const answers: Record<string, string> = {};
     ev.questions.forEach((q) => (answers[q.id] = String(f.get(`q-${q.id}`) || "")));
     const r = await rsvpAction({ slug: ev.slug, rsvp, name: String(f.get("name") || ""), phone: String(f.get("phone") || ""),
-      email: String(f.get("email") || ""), tierId, plus, answers, guardianConsent: f.get("consent") === "on", website: String(f.get("website") || "") });
+      email: String(f.get("email") || ""), tierId, plus, answers, guardianConsent: f.get("consent") === "on", website: String(f.get("website") || ""), agreedTerms: f.get("agree") === "on" });
+    if (r.ok === false) { setBusy(false); setErr(r.error); return; }
+    if (r.payUrl) { window.location.href = r.payUrl; return; }   // Monnify's checkout; it brings them back to /pay/return
     setBusy(false);
-    if (r.ok === false) { setErr(r.error); return; }
     onDone(r.token, String(f.get("name")), maybe ? "maybe" : ev.approval ? "pending" : "going", r.demoPass);
   }
 
@@ -144,8 +149,11 @@ function RsvpSheet({ ev, rsvp, onClose, onDone }: { ev: EventVM; rsvp: "going" |
           </label>
         )}
         <p role="alert" style={{ color: "var(--bad)", margin: 0 }}>{err}</p>
-        <button className="btn gold block" type="submit" disabled={busy}>{busy ? "Saving…" : maybe ? "Save as maybe" : showTiers ? "Continue to payment" : ev.approval ? "Send request" : "Confirm"}</button>
-        {showTiers && <div className="paynote"><b>Pay your way</b><span>Bank transfer, card, USSD, or cash at any Moniepoint agent. Payments are processed by <b>Sports DNA Ltd</b>, owner of Moona, so that name may appear on your bank statement.</span></div>}
+        {payable > 0 && <div className="row between" style={{ fontSize: 15 }}><span>Total{plus ? ` (${plus + 1} people)` : ""}</span><b>{money(payable, ev.cur)}</b></div>}
+        <button className="btn gold block" type="submit" disabled={busy}>{busy ? (payable > 0 ? "Opening payment…" : "Saving…") : maybe ? "Save as maybe" : payable > 0 ? `Pay ${money(payable, ev.cur)}` : ev.approval ? "Send request" : "Confirm"}</button>
+        {payable > 0 && <div className="paynote"><b>Sold by {ev.host} · refunds</b><span>{ev.refundNote ? <>{ev.refundNote} <br /></> : <>The host follows Moona&apos;s standard refund policy: a full refund if you cancel 7 days or more before, or if the event is cancelled. </>}Your rights under consumer law always apply. To cancel, email support@moona.ng with your ticket code. <a href="/refunds" target="_blank">Refund Policy</a></span></div>}
+        {payable > 0 && <label className="agree"><input name="agree" type="checkbox" required /><span>I agree to Moona&apos;s <a href="/terms" target="_blank" rel="noopener">Terms</a> and the refund terms above.</span></label>}
+        {payable > 0 && <div className="paynote"><b>Pay your way</b><span>Pay by bank transfer, card or USSD on Monnify's secure page. Payments are processed by <b>Sports DNA Ltd</b>, owner of Moona, so that name may appear on your bank statement.</span></div>}
         <p className="dim small" style={{ margin: 0 }}>Your details go to the host so they can manage the guest list. Moona is a product of Sports DNA Ltd. <a href="/privacy">Privacy policy</a></p>
       </form>
     </Sheet>
@@ -161,14 +169,15 @@ export function PassCard({ pass, demo }: { pass: Pass; demo?: boolean }) {
       <div className="pass"><div className="top"><Poster ev={ev} size="wide" /></div>
         <div className="stub">
           <div>
-            <span className="dim small">{pass.status === "pending" ? "Waiting for the host" : "Admit"}</span>
+            <span className="dim small">{pass.status === "pending" ? "Waiting for the host" : pass.status === "unpaid" ? "Not paid yet" : "Admit"}</span>
             <b>{pass.name}{pass.plus ? ` + ${pass.plus}` : ""}</b>
             <div className="dim small" style={{ marginTop: 6 }}>{pass.tierName} · {money(pass.price, ev.cur)}<br />Code <b style={{ fontSize: 14, display: "inline" }}>{pass.code}</b></div>
             {pass.status === "pending" && <p className="dim small" style={{ margin: "8px 0 0" }}>Your pass and the address unlock when the host confirms you.</p>}
+            {pass.status === "unpaid" && <p className="dim small" style={{ margin: "8px 0 0" }}>This ticket isn&apos;t paid for, so it won&apos;t get you in. If you paid, it can take a few minutes to confirm. Otherwise, buy again from the event page.</p>}
             {pass.price > 0 && <p className="dim small" style={{ margin: "8px 0 0" }}>{pass.paymentStatus === "paid" ? "Paid" : "Payment pending"} · processed by Sports DNA Ltd for Moona</p>}
             {demo && <p className="dim small" style={{ margin: "8px 0 0" }}>Demo mode: this pass isn't saved.</p>}
           </div>
-          <div className="qr" aria-label="QR code for check-in">{qr && <img src={qr} alt="" width={124} height={124} style={{ opacity: pass.status === "pending" ? 0.3 : 1 }} />}</div>
+          <div className="qr" aria-label="QR code for check-in">{qr && <img src={qr} alt="" width={124} height={124} style={{ opacity: pass.status === "pending" || pass.status === "unpaid" ? 0.15 : 1 }} />}</div>
         </div></div>
       {!demo && pass.price === 0 && <div className="mailnote">✉️ {pass.status === "pending" ? "Request received. We've emailed you a copy." : "Your confirmation and pass are in your email."} Check your spam folder if you can't see it.</div>}
       <div className="field" style={{ margin: "12px 0 0" }}><span>Share with friends</span><ShareButtons ev={ev} /></div>

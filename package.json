@@ -1,6 +1,6 @@
 {
   "name": "moona",
-  "version": "1.7.0",
+  "version": "1.12.0",
   "private": true,
   "description": "Moona — guest lists and event invitations. A product of Sports DNA Ltd.",
   "scripts": {

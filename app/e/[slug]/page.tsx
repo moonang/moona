@@ -42,6 +42,12 @@ export default async function EventPage({ params, searchParams }: Props) {
         <span>Share it with the <b>Share</b> button below. {ev.visibility === "public" ? "It will appear on What's on once the Moona team has approved it; your link works now." : "Only people you send the link to can see it."} You&apos;ll find your guest list under <a href="/host">Hosting</a>.</span>
       </div>
     )}
+    {ev.ended && !ev.cancelled && (
+      <div className="livebox" role="status">
+        <b>This event has ended.</b>
+        <span>{ev.title} took place on {dayLabel(ev.start, ev.tz)}. RSVPs and ticket sales are closed.</span>
+      </div>
+    )}
     {ev.cancelled && (
       <div className="livebox" role="status" style={{ borderColor: "var(--bad)" }}>
         <b>This event has been cancelled.</b>
@@ -85,7 +91,7 @@ export default async function EventPage({ params, searchParams }: Props) {
           <div style={{ marginTop: 18 }}><div className="eyebrow" style={{ marginBottom: 8 }}>Supported by</div>
             <div className="row">{ev.sponsors.map((s) => <span key={s} className="pill">{s}</span>)}</div></div>
         )}
-        {ev.ticketUrl && !ev.cancelled && (
+        {ev.ticketUrl && !ev.cancelled && !ev.ended && (
           <div className="ticketlink">
             <a className="btn gold" href={ev.ticketUrl} target="_blank" rel="noopener noreferrer nofollow">Get tickets ↗</a>
             <span className="dim small">Tickets are sold by the host on <b>{new URL(ev.ticketUrl).hostname.replace(/^www\./, "")}</b>. Moona isn&apos;t part of that sale; RSVP here so the host knows you&apos;re coming.</span>

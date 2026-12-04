@@ -8,6 +8,8 @@ export type EventFields = {
   visibility: "public" | "private"; category: string; mode: "In person" | "Online"; venue: string; capacity: number;
   hide: boolean; approval: boolean; plus: boolean; maxPlus: number; cert: boolean; cpd: number; about: string;
   flyer: string | null; ticketUrl: string; city: string;
+  /** The host's own refund policy for paid tickets (shown before guests pay). Empty = Moona's default policy. */
+  refund?: string;
 };
 
 export const clean = (s: unknown, max: number) => String(s ?? "").replace(/[\u0000-\u0008\u000b-\u001f]/g, " ").trim().slice(0, max);
@@ -65,7 +67,7 @@ export function parseEventFields(input: EventFields, userId: string, cities: Cit
   return { ok: true, row: {
     kind, visibility, category, title, host_name: host, about, starts_at: startsAt, duration_min: mins, tz, mode, venue, area,
     hide_address: !!input.hide, approval: !!input.approval, allow_plus: plus, max_plus: maxPlus, capacity,
-    // Tickets are free until payments go live; currency stays NGN (GBP for London) until local currencies are added.
-    currency: tz === "Europe/London" ? "GBP" : "NGN", certificate: cert, cpd_hours: cpd, flyer_url: flyer, ticket_url: ticketUrl || null, city: city.slug,
+    // Paid tickets are naira only (Monnify); London events stay GBP and can only be free or link to tickets elsewhere.
+    currency: tz === "Europe/London" ? "GBP" : "NGN", certificate: cert, cpd_hours: cpd, flyer_url: flyer, ticket_url: ticketUrl || null, city: city.slug, refund_note: clean(input.refund, 1000) || null,
   } };
 }

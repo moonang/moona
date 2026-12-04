@@ -234,6 +234,8 @@ a.poster:hover{transform:translateY(-3px) rotate(-.4deg); box-shadow:0 18px 40px
 .vis .vi{font-size:22px} .vis small{color:var(--dim); font-size:13px; line-height:1.35}
 .paynote{display:grid; gap:4px; padding:12px 14px; border-radius:14px; background:var(--gold-soft); border:1px solid var(--line2); font-size:13.5px; line-height:1.45}
 .paynote span{color:var(--dim)} .paynote span b{color:var(--tx)}
+.overlimit{display:grid; gap:8px; margin-top:10px; padding:14px 16px; border-radius:14px; background:var(--gold-soft); border:1px solid var(--gold); font-size:14px; line-height:1.45}
+.overlimit .dim{font-size:13px}
 .foot{display:grid; gap:8px; padding:28px 0 8px; margin-top:10px; border-top:1px solid var(--line); color:var(--dim); font-size:13px}
 .foot a{color:var(--dim)}
 .listedit{display:grid; gap:8px}
@@ -424,3 +426,25 @@ canvas.fx{position:fixed; inset:0; width:100vw; height:100vh; pointer-events:non
 .soonlist summary{cursor:pointer; list-style:none}
 .soonlist summary::-webkit-details-marker{display:none}
 .soonrow{border-top:1px solid var(--line2); padding-top:10px}
+.planbar{border:1px solid var(--line2); border-radius:18px; padding:12px 14px; background:var(--card)}
+.planbar.near{border-color:rgba(245,185,85,.6)}
+.planbar.boosted{border-color:var(--gold); background:var(--gold-soft)}
+.boostprice{display:flex; align-items:baseline; gap:10px; flex-wrap:wrap}
+.boostprice b{font-family:var(--serif); font-size:36px; letter-spacing:-.02em}
+.boostprice span{color:var(--dim); font-size:14px}
+.perks-list{list-style:none; margin:0; padding:0; display:grid; gap:10px}
+.perks-list li{display:grid; gap:2px; padding-left:28px; position:relative}
+.perks-list li::before{content:"✓"; position:absolute; left:0; top:0; width:20px; height:20px; border-radius:50%; background:var(--gold); color:var(--gold-ink); font-size:12px; display:grid; place-items:center; font-weight:700}
+.perks-list span{color:var(--dim); font-size:14px}
+.ccard{border:1px solid var(--line2); border-radius:16px; padding:12px 14px; background:var(--card)}
+.tieredit{display:grid; gap:8px}
+.tieredit .li{display:grid; grid-template-columns:1fr 130px auto; gap:8px; align-items:center}
+.tieredit .x{width:36px; height:36px; border-radius:50%; border:1px solid var(--line2); background:transparent; color:var(--tx); cursor:pointer}
+.tieredit .x:disabled{opacity:.35; cursor:default}
+.paytable{width:100%; border-collapse:collapse; font-size:13.5px}
+.paytable td,.paytable th{padding:8px 6px; border-bottom:1px solid var(--line2); text-align:left; vertical-align:top}
+.paybox{display:grid; gap:8px; justify-items:start}
+.agree{display:flex; gap:8px; align-items:flex-start; font-size:13.5px; line-height:1.45}
+.agree input{margin-top:2px; width:18px; height:18px; accent-color:var(--gold); flex:none}
+.legal .tablewrap table{width:100%; min-width:0; table-layout:fixed}
+.legal .tablewrap td,.legal .tablewrap th{overflow-wrap:anywhere; vertical-align:top}

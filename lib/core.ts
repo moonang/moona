@@ -99,6 +99,9 @@ export const categoryOf = (ev: { kind: string; category?: string | null }): Cate
 export const PRO_PRICE_NGN = 50000;       // Moona Pro, introductory annual price (first 500 subscribers, fixed 2 years)
 export const PRO_LIST_PRICE_NGN = 100000; // usual annual price after the first 500
 export const BOOST_PRICE_NGN = 10000;
+export const SUPPORT_EMAIL = "support@moona.ng";
+/** Shown wherever a free host asks for more than 100 guests. Keep in step with guard_guest_limit() in schema.sql. */
+export const OVER_LIMIT_MSG = "Free events take up to 100 guests. Over 100 needs an Event Boost or Moona Pro.";
 export const TICKET_FEE_FREE = 0.05;  // Moona fee on paid tickets, free plan
 export const TICKET_FEE_PRO = 0.035;  // Moona fee on paid tickets, Moona Pro
 const FREE_GUEST_CAP = 100;

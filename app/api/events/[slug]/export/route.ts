@@ -31,7 +31,7 @@ export async function GET(_req: Request, ctx: { params: Promise<{ slug: string }
 
   const { data: rows, error } = await sb.from("rsvps")
     .select("name, phone, email, status, plus, answers, payment_status, amount_paid, checked_in_at, created_at, ticket_tiers(name)")
-    .eq("event_id", ev.id).neq("status", "cancelled").order("created_at");
+    .eq("event_id", ev.id).not("status", "in", "(cancelled,unpaid)").order("created_at");
   if (error) return NextResponse.json({ error: "Couldn't load the guest list." }, { status: 500 });
 
   const qs = [...(ev.event_questions ?? [])].sort((a: any, b: any) => a.position - b.position).map((q: any) => q.label as string);

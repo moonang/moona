@@ -1,11 +1,13 @@
 "use client";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
-import { KINDS, KIND_CAT, CATEGORIES, FREE_GUEST_CAP, BOOST_PRICE_NGN, fmt, money, moonInfo, ymd, zonedToIso } from "@/lib/core";
+import OverLimit from "@/components/OverLimit";
+import TierEdit from "@/components/TierEdit";
+import { KINDS, KIND_CAT, CATEGORIES, FREE_GUEST_CAP, BOOST_PRICE_NGN, OVER_LIMIT_MSG, fmt, money, moonInfo, ymd, zonedToIso } from "@/lib/core";
 import { drawPoster, moonCanvas } from "@/lib/art";
 import { Poster } from "@/components/Poster";
 import { uploadFlyer, FLYER_TYPES, FLYER_MAX_MB } from "./flyer";
-import { createEventAction, type CreateInput } from "./actions";
+import { createEventAction, sellCheckAction, type CreateInput } from "./actions";
 
 type Wiz = Omit<CreateInput, "kind"> & { kind: string | null; step: number };
 export type Places = { cities: { slug: string; name: string; tz: string; flag: string }[]; tzs: string[]; city: string };
@@ -19,7 +21,7 @@ function newWiz(kind: string | null, title: string, places: Places): Wiz {
   const home = places.cities.find((c) => c.slug === places.city) || places.cities[0];
   const w: Wiz = { step: 0, kind: null, title: "", host: "", date: ymd(Date.now() + 14 * 864e5), time: "14:00", tz: home?.tz || "Africa/Lagos", city: home?.slug || "lagos", mins: 180, repeat: "none", repeatCount: 8,
     visibility: "public", category: "social", mode: "In person", venue: "", capacity: 30, hide: false, approval: false, plus: true, maxPlus: 1,
-    questions: [], bring: [], cert: false, cpd: 0, about: "", flyer: null, ticketUrl: "" };
+    questions: [], bring: [], cert: false, cpd: 0, about: "", flyer: null, ticketUrl: "", refund: "", tiers: [{ name: "Guest", price: 0 }] };
   return kind ? { ...applyKind(w, kind), title } : w;
 }
 function applyKind(w: Wiz, kind: string): Wiz {
@@ -76,7 +78,7 @@ function ListEdit({ items, set, label, placeholder }: { items: string[]; set: (v
   );
 }
 
-export default function CreateWizard({ demo, userId, pro, initialKind, initialTitle, places }: { demo: boolean; userId: string; pro: boolean; initialKind: string | null; initialTitle: string; places: Places }) {
+export default function CreateWizard({ demo, userId, pro, initialKind, initialTitle, places, canSell = false, paymentsLive = false }: { demo: boolean; userId: string; pro: boolean; initialKind: string | null; initialTitle: string; places: Places; canSell?: boolean; paymentsLive?: boolean }) {
   const router = useRouter();
   const [w, setW] = useState<Wiz>(() => newWiz(initialKind, initialTitle, places));
   const [err, setErr] = useState("");
@@ -88,20 +90,29 @@ export default function CreateWizard({ demo, userId, pro, initialKind, initialTi
   useEffect(() => { window.scrollTo(0, 0); setErr(""); }, [s]);
   useEffect(() => { if (s === 1) document.querySelector(".md[aria-pressed=true]")?.scrollIntoView({ inline: "center", block: "nearest" }); }, [s]);
 
+  const overLimit = w.capacity > FREE_GUEST_CAP && !pro;
   let start = new Date().toISOString();
   try { start = zonedToIso(w.date, w.time, w.tz); } catch {}
   const draft = { slug: "draft", kind: w.kind || "other", title: w.title || "Your event", start, tz: w.tz, flyer: w.flyer };
 
-  function next() {
+  async function next() {
     if (s === 1) {
       if (!w.title.trim() || !w.host.trim()) return setErr("Give your event a name and say who's hosting.");
       if (Date.parse(start) < Date.now()) return setErr("That date and time have already passed.");
+    }
+    if (s === 2 && overLimit) return setErr(OVER_LIMIT_MSG);
+    if (s === 3 && w.tiers.some((t) => t.price > 0)) {
+      if (w.tiers.some((t) => !t.name.trim())) return setErr("Give each ticket type a name.");
+      if (w.tiers.some((t) => t.price > 0 && t.price < 100)) return setErr("Paid tickets start at ₦100. Use 0 for free.");
+      setBusy(true); const c = await sellCheckAction(w.approval, w.tz); setBusy(false);
+      if (!c.ok) return setErr(c.error || "Paid tickets aren't available yet.");
     }
     if (s === 4) return publish();
     up({ step: s + 1 });
   }
   async function publish() {
     if (demo) return setErr("Publishing switches on once Moona's database is connected.");
+    if (overLimit) { up({ step: 2 }); return setErr(OVER_LIMIT_MSG); }
     setBusy(true); setErr("");
     const { step, kind, ...rest } = w;
     const r = await createEventAction({ ...rest, kind: kind || "other" });
@@ -143,15 +154,8 @@ export default function CreateWizard({ demo, userId, pro, initialKind, initialTi
               <label className="field" style={{ flex: 1, minWidth: 150 }}><span>How long</span>
                 <select value={w.mins} onChange={(e) => up({ mins: +e.target.value })}>{DURATIONS.map(([v, l]) => <option key={v} value={v}>{l}</option>)}</select></label>
             </div>
-            <div className="field"><span>Repeats? <small>· {pro ? "one link for the whole season" : "repeating events come with Moona Pro"}</small></span>
-              <div className="seg" role="group" aria-label="Repeats">
-                {([["none", "One-off"], ["weekly", "Weekly"], ["fortnightly", "Every 2 weeks"], ["monthly", "Monthly"]] as const).map(([v, l]) => (
-                  <button key={v} type="button" aria-pressed={w.repeat === v} onClick={() => (v === "none" || pro ? up({ repeat: v }) : setErr("Repeating events (weekly, every 2 weeks or monthly, one link for the season) come with Moona Pro."))}>
-                    {l}{v !== "none" && !pro ? " 🔒" : ""}</button>))}
-              </div>
-              {w.repeat !== "none" && <label className="dim small" style={{ display: "flex", gap: 10, alignItems: "center" }}>How many sessions?
-                <input type="number" min={2} max={52} value={w.repeatCount} onChange={(e) => up({ repeatCount: +e.target.value })} style={{ maxWidth: 90, padding: "8px 12px" }} /></label>}
-            </div>
+            {/* Repeating events: the database stores a series, but guests can't yet see or pick sessions, so this stays off until that's built (see DEVELOPER_NOTES 9n). */}
+            <p className="dim small" style={{ margin: 0 }}>🔁 Repeating events (weekly, every 2 weeks or monthly, one link for the season) are coming to Moona Pro.</p>
           </>)}
 
           {s === 2 && (<>
@@ -174,7 +178,8 @@ export default function CreateWizard({ demo, userId, pro, initialKind, initialTi
                 <button type="button" aria-label="Fewer" onClick={() => up({ capacity: Math.max(1, w.capacity - (w.capacity > 50 ? 5 : 1)) })}>−</button>
                 <input type="number" min={1} value={w.capacity} aria-label="Guest limit" onChange={(e) => up({ capacity: Math.max(1, +e.target.value || 1) })} />
                 <button type="button" aria-label="More" onClick={() => up({ capacity: w.capacity + (w.capacity >= 50 ? 5 : 1) })}>+</button>
-              </div></div>
+              </div>
+              {overLimit && <OverLimit capacity={w.capacity} eventTitle={w.title.trim()} paymentsLive={paymentsLive} onReset={() => { up({ capacity: FREE_GUEST_CAP }); setErr(""); }} />}</div>
             <Switch on={w.hide} set={(v) => up({ hide: v })} title="Keep the address private" sub="Guests only see the area until you confirm them. Good for homes and kids' events." />
             <Switch on={w.approval} set={(v) => up({ approval: v })} title="I'll approve each guest" sub="People ask to join, you say yes or no." />
             <Switch on={w.plus} set={(v) => up({ plus: v })} title="Guests can bring someone" sub="Plus-ones count towards your limit." />
@@ -186,9 +191,11 @@ export default function CreateWizard({ demo, userId, pro, initialKind, initialTi
               <ListEdit items={w.questions} set={(v) => up({ questions: v })} label="Question" placeholder="e.g. Dietary needs" /></div>
             <div className="field"><span>Who&apos;s bringing what <small>· optional</small></span>
               <ListEdit items={w.bring} set={(v) => up({ bring: v })} label="Item" placeholder="e.g. Ice" /></div>
+            <TierEdit tiers={w.tiers} set={(t) => up({ tiers: t })} canSell={canSell} paymentsLive={paymentsLive} pro={pro} approval={w.approval} gbp={w.tz === "Europe/London"} />
+            {w.tiers.some((t) => t.price > 0) && <label className="field"><span>Your refund policy <small>· shown before guests pay. Blank = Moona&apos;s standard policy. A cancellation charge can be no more than your actual loss, and none if the guest died or went into hospital</small></span>
+              <textarea maxLength={1000} placeholder="e.g. Full refund up to 7 days before the event. No refunds after that." value={w.refund || ""} onChange={(e) => up({ refund: e.target.value })} /></label>}
             <label className="field"><span>Selling tickets elsewhere? <small>· optional link, e.g. your ticketing page</small></span>
               <input type="url" inputMode="url" maxLength={500} placeholder="https://" value={w.ticketUrl} onChange={(e) => up({ ticketUrl: e.target.value })} /></label>
-            <div className="paynote"><b>Tickets</b><span>Guests RSVP free on Moona. If you add a link, your page shows a &quot;Get tickets&quot; button to it. Paid tickets on Moona itself (transfer, card and USSD through Monnify, paid straight to your bank) are switching on soon.</span></div>
             <Switch on={w.cert} set={(v) => up({ cert: v })} title="Certificates of attendance" sub="For classes and workshops. Ticked-in guests get one afterwards." />
             {w.cert && <label className="field"><span>CPD hours</span><input type="number" min={0} step={0.5} value={w.cpd} onChange={(e) => up({ cpd: Math.max(0, +e.target.value || 0) })} style={{ maxWidth: 140 }} /></label>}
           </>)}

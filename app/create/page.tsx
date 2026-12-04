@@ -4,6 +4,7 @@ import { KINDS } from "@/lib/core";
 import CreateWizard from "./CreateWizard";
 import { getCities, getCurrentCity } from "@/lib/cities";
 import { tzOptions } from "@/lib/event-fields";
+import { paymentsReady, monnifyEnv } from "@/lib/monnify";
 
 export const metadata = { title: "Create an event" };
 type Props = { searchParams: Promise<{ kind?: string; title?: string }> };
@@ -23,7 +24,7 @@ export default async function Create({ searchParams }: Props) {
     const next = `/create${kind ? `?kind=${kind}${title ? `&title=${encodeURIComponent(title)}` : ""}` : ""}`;
     redirect(`/login?next=${encodeURIComponent(next)}`);
   }
-  const { data: prof } = await db.from("profiles").select("pro_until, display_name").eq("id", user.id).maybeSingle();
+  const { data: prof } = await db.from("profiles").select("pro_until, display_name, payout_subaccount, payout_env").eq("id", user.id).maybeSingle();
   const pro = !!prof?.pro_until && Date.parse(prof.pro_until) > Date.now();
-  return <CreateWizard demo={false} userId={user.id} pro={pro} initialKind={kind} initialTitle={title} places={places} />;
+  return <CreateWizard demo={false} userId={user.id} pro={pro} initialKind={kind} initialTitle={title} places={places} canSell={!!prof?.payout_subaccount && prof.payout_env === monnifyEnv()} paymentsLive={paymentsReady()} />;
 }

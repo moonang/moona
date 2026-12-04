@@ -34,6 +34,8 @@ export type EventVM = {
   bring: BringItem[];
   going: number;
   maybe: number;
+  /** Paid tickets being paid for right now (held 45 minutes). */
+  held?: number;
   /** Most confirmed guests allowed: 100 on the free plan, unlimited with Moona Pro or Event Boost. */
   guestCap: number;
   /** The host's own uploaded flyer (public image URL in Supabase Storage), shown instead of the generated poster. */
@@ -42,8 +44,12 @@ export type EventVM = {
   brandingOff?: boolean;
   /** Tickets the host sells on another site (https). */
   ticketUrl?: string | null;
+  /** Host's refund policy for paid tickets, if they wrote one. */
+  refundNote?: string | null;
   /** The host cancelled: the page shows a notice and RSVPs are closed. */
   cancelled?: boolean;
+  /** The event is over (start + duration has passed): off What's on, RSVPs and ticket sales closed. */
+  ended?: boolean;
 };
 
 export type Pass = {
@@ -51,7 +57,7 @@ export type Pass = {
   code: string;
   name: string;
   plus: number;
-  status: "going" | "maybe" | "pending" | "declined" | "cancelled";
+  status: "going" | "maybe" | "pending" | "declined" | "cancelled" | "unpaid";
   tierName: string;
   price: number;
   paymentStatus: "none" | "pending" | "paid" | "refunded";

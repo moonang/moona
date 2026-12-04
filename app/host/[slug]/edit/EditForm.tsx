@@ -2,7 +2,10 @@
 import { useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { CATEGORIES } from "@/lib/core";
+import { CATEGORIES, FREE_GUEST_CAP, OVER_LIMIT_MSG } from "@/lib/core";
+import OverLimit from "@/components/OverLimit";
+import TierEdit from "@/components/TierEdit";
+import type { TierInput } from "@/lib/tiers";
 import type { EventFields } from "@/lib/event-fields";
 import { toast } from "@/components/ui";
 import { uploadFlyer } from "@/app/create/flyer";
@@ -16,9 +19,10 @@ function Switch({ on, set, title, sub }: { on: boolean; set: (v: boolean) => voi
 }
 
 /** Host edits an event after publishing, or cancels it. Guests can be emailed when the date, time or place changes. */
-export default function EditForm({ slug, userId, initial, cancelled, listing, places }: { slug: string; userId: string; initial: EventFields; cancelled: boolean; listing: string; places: Places }) {
+export default function EditForm({ slug, userId, canGoOver, pro, canSell, paymentsLive, initialTiers, lockedTiers, initial, cancelled, listing, places }: { slug: string; userId: string; canGoOver: boolean; pro: boolean; canSell: boolean; paymentsLive: boolean; initialTiers: TierInput[]; lockedTiers: string[]; initial: EventFields; cancelled: boolean; listing: string; places: Places }) {
   const router = useRouter();
   const [f, setF] = useState<EventFields>(initial);
+  const [tiers, setTiers] = useState<TierInput[]>(initialTiers.length ? initialTiers : [{ name: "Guest", price: 0 }]);
   const [notify, setNotify] = useState(true);
   const [note, setNote] = useState("");
   const [err, setErr] = useState("");
@@ -27,6 +31,8 @@ export default function EditForm({ slug, userId, initial, cancelled, listing, pl
   const [confirmCancel, setConfirmCancel] = useState(false);
   const [cancelNote, setCancelNote] = useState("");
   const up = (p: Partial<EventFields>) => setF((x) => ({ ...x, ...p }));
+  // Raising the limit above 100 needs Pro or a Boost on this event; keeping an existing limit is fine.
+  const overLimit = !canGoOver && f.capacity > FREE_GUEST_CAP && f.capacity > initial.capacity;
   const important = f.date !== initial.date || f.time !== initial.time || f.tz !== initial.tz || f.mins !== initial.mins || f.venue !== initial.venue || f.mode !== initial.mode;
 
   if (cancelled) return (
@@ -38,8 +44,9 @@ export default function EditForm({ slug, userId, initial, cancelled, listing, pl
   );
 
   async function save() {
+    if (overLimit) return setErr(OVER_LIMIT_MSG);
     setBusy(true); setErr("");
-    const r = await updateEventAction(slug, f, notify && important, note);
+    const r = await updateEventAction(slug, f, notify && important, note, tiers);
     setBusy(false);
     if (!r.ok) return setErr(r.error || "Couldn't save.");
     toast(r.emailed ? `Saved. We emailed ${r.emailed} guest${r.emailed === 1 ? "" : "s"}.` : r.requeued ? "Saved. It will show on What's on once approved." : "Changes saved");
@@ -50,7 +57,8 @@ export default function EditForm({ slug, userId, initial, cancelled, listing, pl
     const r = await cancelEventAction(slug, cancelNote);
     setBusy(false);
     if (!r.ok) return setErr(r.error || "Couldn't cancel.");
-    toast(r.emailed ? `Event cancelled. We emailed ${r.emailed} guest${r.emailed === 1 ? "" : "s"}.` : "Event cancelled");
+    const paidN = (r as any).paidTickets || 0;
+    toast((r.emailed ? `Event cancelled. We emailed ${r.emailed} guest${r.emailed === 1 ? "" : "s"}.` : "Event cancelled") + (paidN ? ` ${paidN} paid ticket${paidN === 1 ? "" : "s"}: the Moona team will contact you about refunds.` : ""));
     router.push(`/host/${slug}`); router.refresh();
   }
   async function onFlyer(file?: File) {
@@ -82,11 +90,15 @@ export default function EditForm({ slug, userId, initial, cancelled, listing, pl
           {places.cities.map((c) => <option key={c.slug} value={c.slug}>{c.flag} {c.name}</option>)}</select></label>
         <div className="seg" role="group" aria-label="Format">{(["In person", "Online"] as const).map((m) => <button key={m} type="button" aria-pressed={f.mode === m} onClick={() => up({ mode: m })}>{m}</button>)}</div>
         <label className="field"><span>{f.mode === "Online" ? "Meeting link" : "Address"}</span><input type="text" maxLength={300} value={f.venue} onChange={(e) => up({ venue: e.target.value })} /></label>
-        <label className="field"><span>Guest limit</span><input type="number" min={1} value={f.capacity} onChange={(e) => up({ capacity: Math.max(1, +e.target.value || 1) })} style={{ maxWidth: 160 }} /></label>
+        <div className="field"><span>Guest limit <small>{canGoOver ? "· no cap on this event" : `· free up to ${FREE_GUEST_CAP}`}</small></span><input type="number" min={1} aria-label="Guest limit" value={f.capacity} onChange={(e) => up({ capacity: Math.max(1, +e.target.value || 1) })} style={{ maxWidth: 160 }} />
+          {overLimit && <OverLimit capacity={f.capacity} eventTitle={f.title} paymentsLive={paymentsLive} boostSlug={slug} onReset={() => { up({ capacity: Math.max(FREE_GUEST_CAP, initial.capacity) }); setErr(""); }} />}</div>
         <Switch on={f.hide} set={(v) => up({ hide: v })} title="Keep the address private" sub="Guests only see the area until you confirm them." />
         <Switch on={f.approval} set={(v) => up({ approval: v })} title="I'll approve each guest" sub="People ask to join, you say yes or no." />
         <Switch on={f.plus} set={(v) => up({ plus: v })} title="Guests can bring someone" sub="Plus-ones count towards your limit." />
         {f.plus && <div className="field"><span>Up to</span><div className="seg" role="group">{[1, 2, 3].map((n) => <button key={n} type="button" aria-pressed={f.maxPlus === n} onClick={() => up({ maxPlus: n })}>+{n} each</button>)}</div></div>}
+        <TierEdit tiers={tiers} set={setTiers} canSell={canSell} paymentsLive={paymentsLive} pro={pro} approval={f.approval} gbp={f.tz === "Europe/London"} locked={lockedTiers} />
+        {tiers.some((t) => t.price > 0) && <label className="field"><span>Your refund policy <small>· shown before guests pay. Blank = Moona&apos;s standard policy. A cancellation charge can be no more than your actual loss, and none if the guest died or went into hospital</small></span>
+          <textarea maxLength={1000} value={f.refund || ""} onChange={(e) => up({ refund: e.target.value })} /></label>}
         <label className="field"><span>Selling tickets elsewhere? <small>· optional link</small></span><input type="url" inputMode="url" maxLength={500} placeholder="https://" value={f.ticketUrl} onChange={(e) => up({ ticketUrl: e.target.value })} /></label>
         <Switch on={f.cert} set={(v) => up({ cert: v })} title="Certificates of attendance" sub="Ticked-in guests get one afterwards." />
         <div className="field"><span>Flyer</span>

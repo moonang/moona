@@ -27,6 +27,26 @@ export async function setFeatured(eventId: string, featured: boolean): Promise<R
   done("featured"); return { ok: true };
 }
 
+// ---------- Event Boost (manual, until online payment is live) ----------
+/** Accepts an event link (https://www.moona.ng/e/<slug>) or just the slug. */
+const slugFrom = (ref: string) => {
+  const t = String(ref || "").trim();
+  const m = t.match(/\/e\/([a-z0-9-]{3,80})/i);
+  return (m ? m[1] : t).toLowerCase();
+};
+/** Boost an event once the host has paid (or take a Boost off). Lifts the 100-guest cap and unlocks exports for that event. */
+export async function setBoost(ref: string, on: boolean): Promise<R> {
+  const a = await requireAdmin(); if ("error" in a) return { ok: false, error: a.error };
+  const slug = slugFrom(ref);
+  if (!/^[a-z0-9-]{3,80}$/.test(slug)) return { ok: false, error: "Paste the event's link, e.g. https://www.moona.ng/e/…" };
+  const { data, error } = await a.db.from("events").update({ boosted: on }).eq("slug", slug).select("title, boosted").maybeSingle();
+  if (error) return { ok: false, error: "Couldn't save that." };
+  if (!data) return { ok: false, error: "No event has that link." };
+  if (data.boosted !== on) return { ok: false, error: "The database didn't accept the change. Check you're signed in as an admin." };
+  revalidatePath(`/e/${slug}`); revalidatePath(`/host/${slug}`); done("boosts");
+  return { ok: true, note: on ? `Boosted: ${data.title}. The host can now raise the guest limit.` : `Boost removed: ${data.title}` };
+}
+
 // ---------- partners: hand an event over ----------
 export async function transferEvent(eventId: string, email: string): Promise<R> {
   const a = await requireAdmin(); if ("error" in a) return { ok: false, error: a.error };
